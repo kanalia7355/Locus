@@ -230,15 +230,30 @@ class _CleanScanner:
         return CLEAN
 
 
-def _sample_content(extractor: str) -> str:
+def _sample_content(extractor: str) -> tuple[str, str]:
     samples = {
-        "plaintext": "plain text sample",
-        "json_text": '{"name":"alpha","items":[1,2],"nested":{"ok":true}}',
-        "yaml_text": "name: alpha\nitems:\n  - 1\n  - 2\nnested:\n  ok: true\n",
-        "xml_text": "<root><name>alpha</name><item>1</item><item>2</item></root>",
-        "html_text": "<html><body><h1>alpha</h1><p>item 1</p></body></html>",
-        "toml_text": 'name = "alpha"\nvalue = 1\n',
-        "ini_text": "[section]\nname = alpha\nvalue = 1\n",
+        "plaintext": ("plain text sample", "plain text sample"),
+        "json_text": (
+            '{"name":"alpha","items":[1,2],"nested":{"ok":true}}',
+            'name: "alpha"\nitems[0]: 1\nitems[1]: 2\nnested.ok: true',
+        ),
+        "yaml_text": (
+            "name: alpha\nitems:\n  - 1\n  - 2\nnested:\n  ok: true\n",
+            'name: "alpha"\nitems[0]: 1\nitems[1]: 2\nnested.ok: true',
+        ),
+        "xml_text": (
+            "<root><name>alpha</name><item>1</item><item>2</item></root>",
+            "alpha\n1\n2",
+        ),
+        "html_text": (
+            "<html><body><h1>alpha</h1><p>item 1</p></body></html>",
+            "alpha\nitem 1",
+        ),
+        "toml_text": ('name = "alpha"\nvalue = 1\n', 'name: "alpha"\nvalue: 1'),
+        "ini_text": (
+            "[section]\nname = alpha\nvalue = 1\n",
+            "[section]\nname = alpha\nvalue = 1",
+        ),
     }
     return samples[extractor]
 
@@ -262,7 +277,7 @@ def test_every_supported_extension_is_accepted_uploaded_and_extracted(
         ext = row.extension
         name = f"sample{ext}"
         assert ext.lstrip(".") in accepted, name
-        content = _sample_content(row.extractor)
+        content, expected = _sample_content(row.extractor)
         uploaded = client.post(
             "/api/documents",
             json={
@@ -284,7 +299,7 @@ def test_every_supported_extension_is_accepted_uploaded_and_extracted(
             row_db = db.execute("SELECT content FROM documents WHERE id=?", (doc_id,)).fetchone()
             assert row_db is not None
             extracted = str(row_db["content"])
-            assert extracted.strip(), f"{name}: empty extracted body"
+            assert extracted == expected, f"{name}: {extracted!r} != {expected!r}"
             chunks = db.execute(
                 "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
             ).fetchone()
@@ -506,4 +521,82 @@ def test_empty_structured_containers_fail_safely(tmp_path: Path) -> None:
                 "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
             ).fetchone()
             assert chunks is not None and int(chunks["c"]) == 0, f"{name}: indexed empty container"
+    service.close()
+
+
+def test_header_only_ini_fails_safely(tmp_path: Path) -> None:
+    """AC1/AC2: INI with no key-value pairs has no extractable text and must fail safely."""
+    service = Service(tmp_path / "ac-ini-empty.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    cases = [
+        ("header-only.ini", "[section]\n"),
+        ("keys-absent.ini", "[a]\n[b]\n"),
+    ]
+    for name, content in cases:
+        uploaded = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": content, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        with service.db() as db:
+            row_db = db.execute(
+                "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+                (doc_id,),
+            ).fetchone()
+            assert row_db is not None
+            assert row_db["status"] in {"quarantined", "failed"}, f"{name}: {dict(row_db)}"
+            assert (
+                str(row_db["failure_code"]).startswith("extraction_")
+                or row_db["status"] == "quarantined"
+            ), f"{name}: {dict(row_db)}"
+            chunks = db.execute(
+                "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+            ).fetchone()
+            assert chunks is not None and int(chunks["c"]) == 0, f"{name}: indexed empty container"
+    service.close()
+
+
+def test_keyed_ini_still_extracts(tmp_path: Path) -> None:
+    """AC3: INI with key-value pairs remains readable after the empty-body guard."""
+    service = Service(tmp_path / "ac-ini-keys.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    uploaded = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "keyed.ini",
+            "content": "[s]\nk = v\n",
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    doc_id = uploaded.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row_db = db.execute(
+            "SELECT status, content FROM documents WHERE id=?", (doc_id,)
+        ).fetchone()
+        assert row_db is not None
+        assert row_db["status"] == "ready", dict(row_db)
+        extracted = str(row_db["content"])
+        assert "k" in extracted
+        assert "v" in extracted
+        chunks = db.execute(
+            "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+        ).fetchone()
+        assert chunks is not None and int(chunks["c"]) >= 1
     service.close()
