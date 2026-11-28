@@ -1144,3 +1144,28 @@ TEST
 
 STATUS
 needs-owner-decision: `tests/test_jobloop.py::test_only_free_and_local_models_are_eligible_best_first` (line 181) asserts `ranked[0] == "opencode/glm-5.3-flash-free"`, which fails now that `opencode/glm-5.3-flash-free` was removed from `PREFERRED`; should `tests/test_jobloop.py` be added to `allowed_paths` so that assertion can be updated to `opencode/deepseek-v4.1-flash-free` (or another remaining `PREFERRED` model)?
+
+## T-PH9-428 — review cycle limit reached (2026-11-29T03:45:57+09:00)
+
+**Question**: The reviewer still requires changes, and the review cycle budget is spent (attempts 2/3, review cycles 2/2).
+
+**Context**
+
+task's acceptance criteria and the prior round's findings.
+
+Re-check of the earlier findings against the final diff:
+- **Cancel-mode unbounded with `timeout <= 0** — resolved: the final diff now computes `end = _time.monotonic() + timeout` unconditionally and raises on `remaining <= 0`; the new test pins it. Not re-reportable.
+- **Escape-destination task-id traversal** — resolved: final diff adds `_safe_task_id`. Not re-reportable.
+
+One finding remains open in the final diff:
+
+VERDICT
+- CHANGES_REQUIRED
+
+FINDINGS
+- Low — `tests/test_jobloop_containment.py:237` — The closing assertion of `test_periodic_containment_respects_orchestrator_busy` is disjunctive: `assert ("worker stopped for a decision" in outcome.detail or "outside its workspace" not in outcome.detail)`. It can therefore accept an escalation whose reason is neither the intended operator-busy worker-decision stop nor a containment escape. The attempt-2 fix tightened the analogous tail of `test_periodic_containment_ignores_bookkeeping_paths` (now strict), but this identical weak final assertion was left in the orchestrator-busy test added by the change, so the earlier finding is only partially closed in the final diff. Concrete failure: the OR's second disjunct passes for any escalated outcome whose detail lacks the escape marker, so the assertion no longer on its own proves which escalation fired. Smallest fix: replace the disjunct with a direct `assert "worker stopped for a decision" in outcome.detail`.
+
+UNVERIFIED
+- The controller-reported deterministic gates (127 passed, lint, format, secret-scan) were recorded by the controller but not re-executed in this read-only review context, so they stand as recorded evidence only.
+- The live `agy`/`opencode` CLI cancel paths and stop latency at the production default (`containment_interval = 15.0`) were not exercised; the new tests stub the dispatch boundary.
+- `git checkout HEAD -- <path>` behaviour for staged escape entries was not verified by execution here.
