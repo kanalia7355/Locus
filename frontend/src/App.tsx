@@ -869,15 +869,22 @@ function Workspace({
     // (e.g. a related document opened from inside it).
     const dialog = sourceDialog.current;
     if (dialog && !dialog.open) dialog.showModal();
-    // AC: after entry animation focus lands on the initial position ("閉じる").
-    // Keep it there even when a cited chunk is present; scroll the chunk into
-    // view without stealing focus.
-    const closeButton =
-      dialog?.querySelector<HTMLElement>("form[method='dialog'] button") ??
-      dialog?.querySelector<HTMLElement>("[autofocus]");
-    closeButton?.focus();
+    // Two entry paths, two initial positions (T-PH6-134):
+    // - opened with a cited chunk: the chunk takes the focus, because the
+    //   region is the only cue that tells a screen-reader user where they
+    //   arrived; scrolling it into view alone says nothing.
+    // - opened without one (a document from the library): the initial
+    //   position stays "閉じる", the acceptance condition from T-PH6-125.
     if (source.selectedChunk && sourceTarget.current) {
+      // preventScroll keeps the scroll below identical to the citation-only
+      // path this used to have: the document name must stay on screen.
+      sourceTarget.current.focus({ preventScroll: true });
       sourceTarget.current.scrollIntoView?.({ block: "nearest" });
+    } else {
+      const closeButton =
+        dialog?.querySelector<HTMLElement>("form[method='dialog'] button") ??
+        dialog?.querySelector<HTMLElement>("[autofocus]");
+      closeButton?.focus();
     }
   }, [source]);
 

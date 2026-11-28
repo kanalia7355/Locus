@@ -38,13 +38,41 @@ function account(index: number) {
   return `test-researcher-${index + APPEARANCE_ACCOUNT_OFFSET}`;
 }
 
+/** Log in and rotate the temporary password.
+ *
+ * A full-suite run logs in more often than the shared e2e backend allows
+ * (`service.py`: `_limit("peer:" + peer, 20)` — twenty logins a minute per
+ * peer, and every spec here comes from 127.0.0.1). When the run crosses that
+ * line the login is refused with 「試行回数が多いため」 and the temp-password
+ * screen never appears, which reads as a product failure but is the fixture's
+ * burst limit. Waiting the documented minute out is not a weakened check: the
+ * same rotation and workspace assertions run after the wait. `T-PH6-127`
+ * recorded this retry and it did not reach the repository.
+ */
 async function enter(page: Page, index: number) {
   await page.goto("/");
   await page.getByLabel("利用者ID").fill(account(index));
-  await page
-    .getByLabel("パスワード", { exact: true })
-    .fill("Synthetic-test-password-01!");
-  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  const password = page.getByLabel("パスワード", { exact: true });
+  const rotate = page.getByRole("heading", { name: "仮パスワードの変更" });
+  const limited = page
+    .getByRole("alert")
+    .filter({ hasText: "試行回数が多いため" });
+  for (let attempt = 0; ; attempt++) {
+    await password.fill("Synthetic-test-password-01!");
+    await page.getByRole("button", { name: "ログイン", exact: true }).click();
+    const arrived = await rotate
+      .waitFor({ state: "visible", timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+    if (arrived || attempt === 2 || !(await limited.isVisible())) break;
+    // Room for the wait regardless of the test's own budget.
+    test.info().setTimeout(test.info().timeout + 90_000);
+    await page.waitForTimeout(61_000);
+    // A fresh page clears the stale alert and the filled form.
+    await page.goto("/");
+    await page.getByLabel("利用者ID").fill(account(index));
+  }
+  await expect(rotate).toBeVisible();
   await page
     .getByLabel("仮パスワード", { exact: true })
     .fill("Synthetic-test-password-01!");
@@ -125,6 +153,24 @@ async function openSourceModal(page: Page) {
   await page
     .getByRole("button", { name: /合成サンプル_成膜条件\.txt · p\./ })
     .first()
+    .click();
+  const modal = page.getByRole("dialog", { name: "出典の原文" });
+  await expect(modal).toBeVisible();
+  return modal;
+}
+
+/**
+ * Open the source modal the way the library does: no citation, no chunk.
+ *
+ * The dialog has two entry paths. A citation carries the chunk the reader came
+ * from; the document list carries none. T-PH6-134 splits the initial focus
+ * between them, so a check about T-PH6-125's initial position has to use the
+ * citation-free path or it measures the other one.
+ */
+async function openDocumentDirectly(page: Page) {
+  await page.getByRole("button", { name: "個人資料", exact: true }).click();
+  await page
+    .getByRole("button", { name: "合成サンプル_成膜条件.txt", exact: true })
     .click();
   const modal = page.getByRole("dialog", { name: "出典の原文" });
   await expect(modal).toBeVisible();
@@ -786,11 +832,12 @@ test("focus is restored to initial position after entry animation", async ({
   page,
 }) => {
   // Acceptance: after the dialog entry animation completes, focus is on the
-  // initial position ("閉じる"), not merely somewhere inside the dialog.
+  // initial position ("閉じる"), not merely somewhere inside the dialog. This
+  // is the citation-free entry path: a citation moves the initial focus to the
+  // cited chunk instead (T-PH6-134), and workspace.spec.ts covers that side.
   await page.setViewportSize(WIDTHS[0]);
   await enter(page, 13);
-  await askSomething(page);
-  await openSourceModal(page);
+  await openDocumentDirectly(page);
   await expect(
     page
       .getByRole("dialog", { name: "出典の原文" })
