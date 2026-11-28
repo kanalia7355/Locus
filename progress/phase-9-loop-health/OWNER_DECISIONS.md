@@ -1191,3 +1191,35 @@ UNVERIFIED
 （resolved と書いた 2 件を蒸し返さないこと、`UNVERIFIED` の 3 点はどの条件も
 要求していないこと）を書いた。
 
+
+## T-PH9-428 — integration branch is dirty (2026-11-29T07:13:49+09:00)
+
+**Question**: The main checkout has uncommitted changes, so the reviewed commit was not merged. Decide how to integrate it.
+
+**Context**
+
+commit=5ffd8ccd0c6e6bfd1e8aff938ed61e72afaa8be8
+foreign (判定に使った未コミットのパス):
+ M backend/app/main.py  → T-PH2-004, T-PH4-101, T-PH5-101, T-PH6-102, T-PH6-103, T-PH6-108, T-PH6-109, T-PH6-113, T-PH6-124, T-PH6-142, T-PH7-201, T-PH7-206, T-PH7-211, T-PH7-212, T-PH7-213, T-PH7-214, T-PH7-216, T-PH7-221, T-PH7-222, T-PH7-223, T-PH7-225, T-AIC-001, T-AIC-002, T-AIC-007, T-STC-001, T-STC-005 の許可パス
+ M tests/test_agents_registry.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-216 の許可パス
+ M tests/test_audit_chain.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-214, T-PH7-216 の許可パス
+ M tests/test_model_catalog.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-216, T-AIC-002, T-AIC-007 の許可パス
+?? backend/app/connectors/oauth.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-206 の許可パス
+?? backend/app/credentials.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-206 の許可パス
+
+not used for decision (判定に使っていない: progress/ と平易化ページ):
+ M docs/report/OWNER_DECISIONS_PLAIN_GUIDE.html
+ M progress/phase-7-production/OWNER_DECISIONS.md
+ M progress/phase-7-production/tasks/T-PH7-206.md
+ M
+
+**Answer** (2026-11-29 08:20, orchestrator): **審査は APPROVED。本体チェックアウトを掃除したので、そのまま合流させる。**
+
+04:20 に戻した審査サイクルは狙いどおりに効き、**検査の表明 1 行の修正で `APPROVED`** になった
+（条件は 1 つも緩めていない）。作業場所に `5ffd8cc` がコミット済み、基点も古くない。
+止めたのは**別の 3 つの派遣が作業場所の外に書いた 9 本**である。
+記録しておくべき皮肉として、**この票は「作業場所の外への書き込みを起きた時に止める」
+仕掛けそのもの**であり、まさにその書き込みに合流を阻まれていた。
+9 本すべてを退避して戻し、外来の未コミットパスは 0 件。
+`status` を `review` に戻した。試行 2/3 のまま、審査サイクルも消費していない。
+**次の周回でこの票を最優先で合流させること。**

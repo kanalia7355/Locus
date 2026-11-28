@@ -456,3 +456,33 @@ UNVERIFIED
 プロセス 32 / ディスク 256 MiB / 出力 8 MiB / 実時間 60 秒）が、
 `HYBRID_ISOLATION_ENGINEERING_DETAIL.md` §2.4 は数値を決めておらず
 **本当の値決めは実測後のオーナー判断である。提案は実測ではない。**
+
+## T-PH8-305 — integration branch is dirty (2026-11-29T07:07:57+09:00)
+
+**Question**: The main checkout has uncommitted changes, so the reviewed commit was not merged. Decide how to integrate it.
+
+**Context**
+
+commit=91c6c096e3bff08dbbb0c96767fd6e4bac0a1bd6
+foreign (判定に使った未コミットのパス):
+ M backend/app/main.py  → T-PH2-004, T-PH4-101, T-PH5-101, T-PH6-102, T-PH6-103, T-PH6-108, T-PH6-109, T-PH6-113, T-PH6-124, T-PH6-142, T-PH7-201, T-PH7-206, T-PH7-211, T-PH7-212, T-PH7-213, T-PH7-214, T-PH7-216, T-PH7-221, T-PH7-222, T-PH7-223, T-PH7-225, T-AIC-001, T-AIC-002, T-AIC-007, T-STC-001, T-STC-005 の許可パス
+ M tests/test_agents_registry.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-216 の許可パス
+ M tests/test_audit_chain.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-214, T-PH7-216 の許可パス
+ M tests/test_model_catalog.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-216, T-AIC-002, T-AIC-007 の許可パス
+?? backend/app/connectors/oauth.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-206 の許可パス
+?? backend/app/credentials.py  → T-PH6-109, T-PH6-113, T-PH6-124, T-PH7-206 の許可パス
+
+not used for decision (判定に使っていない: progress/ と平易化ページ):
+ M docs/report/OWNER_DECISIONS_PLAIN_GUIDE.html
+ M progress/phase-7-production/OWNER_DECISIONS.md
+ M progress/phase-7-production/tasks/T-PH7-206.md
+ M
+
+**Answer** (2026-11-29 08:20, orchestrator): **この票に非は無い。本体チェックアウトを掃除したので、そのまま合流させる。**
+
+審査は `APPROVED`、作業場所に `91c6c09` がコミット済みで、基点も古くない（0 コミット遅れ、
+未コミット 0 件）。合流を止めたのは**別の 3 つの派遣が作業場所の外に書いた 9 本**である
+（`T-PH7-216` 06:24、`T-PH7-206` 06:54、`T-PH6-143` 07:23）。
+9 本すべてを退避して戻し、**外来の未コミットパスは 08:20 時点で 0 件**。
+`status` を `review` に戻したので、次の周回で `stranded()` が拾って合流する。
+試行も審査サイクルも消費していない。実装も審査もやり直さない。

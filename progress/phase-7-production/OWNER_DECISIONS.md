@@ -1406,3 +1406,57 @@ appeared:
 審査を 1 本戻している。**同じ票が同じ形で 2 回失ったので、次に問うのは票ではなく
 仕掛けである。**
 
+
+## T-PH7-216 — worker wrote outside its workspace (2026-11-29T06:24:34+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/nemotron-3.5-lightning-free
+workspace=T-PH7-216
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/nemotron-3.5-lightning-free: 7/54 stops/dispatches
+appeared:
+ M backend/app/main.py
+ M tests/test_agents_registry.py
+ M tests/test_audit_chain.py
+ M tests/test_model_catalog.py
+
+**Answer** (2026-11-29 08:20, orchestrator): **ワーカーの逸脱である。仕事は退避して戻した。**
+
+`marker=orchestrator-busy present=False` で、当番はこの派遣中（06:01:47〜06:24:34）に
+リポジトリへ 1 行も書いていない。現れた 4 本のうち検査 3 本を
+`../.jobloop-Locus/escaped/2026-11-29/T-PH7-216-0624-*` へ退避し、
+`diff -q` でバイト単位の一致を確認してから戻した。
+`backend/app/main.py` の分は次の派遣（`T-PH7-206`）に上書きされて残っていないが、
+**この票の作業場所に、より完全な同じ仕事（7 ファイル 123 行 + 新規検査 1 本）が
+未コミットで残っている**ので、失われた仕事は無い。
+`status` を `todo` に戻した。試行 0/3 のまま。受入条件は変えていない。
+詳細は `progress/phase-7-production/tasks/T-PH7-216.md` の 08:20 の裁定。
+
+## T-PH7-206 — worker wrote outside its workspace (2026-11-29T06:54:43+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/nemotron-3.5-lightning-free
+workspace=T-PH7-206
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/nemotron-3.5-lightning-free: 8/55 stops/dispatches
+appeared:
+ M backend/app/main.py
+?? backend/app/connectors/oauth.py
+?? backend/app/credentials.py
+
+**Answer** (2026-11-29 08:20, orchestrator): **ワーカーの逸脱である。仕事は退避して戻した。**
+
+`marker=orchestrator-busy present=False`、当番はこの派遣中（06:24:34〜06:54:43）に
+リポジトリへ 1 行も書いていない。
+`backend/app/main.py`（88 行）と新規 2 本（`connectors/oauth.py`、`credentials.py`）を
+`../.jobloop-Locus/escaped/2026-11-29/T-PH7-206-0654-*` へ退避し、
+`diff -q` でバイト単位の一致を確認してから本体を戻した。**1 行も消していない。**
+**この票の作業場所は空だったので、この退避が唯一の控えである。**
+3 本ともこの票の許可パスの中であり、書いた木が違っただけである。
+`status` を `todo` に戻した。試行 0/3 のまま。受入条件は変えていない。

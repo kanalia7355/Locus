@@ -3398,3 +3398,59 @@ B multipart の入口を別に足す）、(2) 上限の数字（A なら 10 MiB 
 当番が起票した。`T-PH6-137` の審査が出した High の指摘が元で、
 あの票の許可パスでは直せない（`backend/app/main.py` が入っていない）。
 この決定を待っている間、ほかの票は止まらない。
+
+## T-PH6-143 — worker wrote outside its workspace (2026-11-29T07:23:31+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH6-143
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 9/58 stops/dispatches
+appeared:
+ M backend/app/sandbox.py
+ M docs/architecture/DOCUMENT_EXTRACTION_BOUNDARY.md
+ M tests/test_sandbox_boundary.py
+
+**Answer** (2026-11-29 08:20, orchestrator): **ワーカーの逸脱である。仕事は退避して戻した。**
+
+`marker=orchestrator-busy present=False`、当番はこの派遣中（07:15:07〜07:23:31）に
+リポジトリへ 1 行も書いていない。現れた 3 本は**この票の許可パス 3 本とちょうど同じ**で、
+やろうとした仕事は正しい。差分 296 行を
+`../.jobloop-Locus/escaped/2026-11-29/T-PH6-143-0723-*` へ退避し、
+`diff -q` でバイト単位の一致を確認してから戻した。作業場所は空なのでこれが唯一の控えである。
+`status` を `todo` に戻した。試行 0/3 のまま。受入条件は変えていない。
+
+## T-PH6-137 — worker stopped for a decision (2026-11-29T07:28:37+09:00)
+
+**Question**: T-PH6-137 cannot be fully satisfied within allowed_paths because `backend/app/main.py` sets `Upload.content = Field(min_length=1, max_length=262144)` (JSON body cap), so base64-encoded OOXML uploads over ~192 KiB decoded are rejected before service logic; this blocks end-to-end use of the declared 10 MiB `.docx/.xlsx/.pptx` limits and the AC1 intent for larger files. Should `backend/app/main.py` (
+
+**Context**
+
+showed modified: `backend/app/formats.py`, `backend/app/sandbox.py`, `backend/app/service.py`, `tests/test_document_formats.py`, `tests/test_sandbox_boundary.py` (only allowed-path files modified).
+  - `cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH6-137" && python --version` → `Python 3.13.2`
+  - `cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH6-137" && python -m pytest tests/test_document_formats.py tests/test_sandbox_boundary.py tests/test_ingestion_inventory.py tests/test_api.py -q` → `73 passed in 76.40s (0:01:16)`
+  - `cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH6-137" && python -m ruff check backend tests scripts jobloop` → `All checks passed!`
+  - `cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH6-137" && python -m ruff format --check backend tests scripts jobloop` → `220 files already formatted`
+  - `cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH6-137" && python scripts/secret_scan.py backend/app/formats.py backend/app/sandbox.py backend/app/service.py tests/test_document_formats.py tests/test_sandbox_boundary.py` → `Offline secret scan: 0 findings`
+  - `cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH6-137" && python -c "..." (count test_* in tests/test_document_formats.py)` → `19`
+
+STATUS
+needs-owner-decision: T-PH6-137 cannot be fully satisfied within allowed_paths because `backend/app/main.py` sets `Upload.content = Field(min_length=1, max_length=262144)` (JSON body cap), so base64-encoded OOXML uploads over ~192 KiB decoded are rejected before service logic; this blocks end-to-end use of the declared 10 MiB `.docx/.xlsx/.pptx` limits and the AC1 intent for larger files. Should `backend/app/main.py` (and any related request/validation plumbing) be added to allowed_paths for this task (or a follow-up task created) to raise/special-case the upload transport limit for document/base64 formats, and if so what exact cap/approach do you approve (e.g., increase `Upload.content.max_length`, switch to multipart upload, or another approved design)?
+
+**Answer** (2026-11-29 08:20, orchestrator): **いいえ。`backend/app/main.py` には触らないこと。ただし問い自体は正しい。**
+
+ワーカーの観測は正確で、**当番が 05:20 に独立に実測したものと同じ**である
+（`backend/app/main.py:91` の `max_length=262144`、base64 デコード後で約 192 KiB）。
+それは既に `T-PH6-142` としてオーナー判断待ちで起票してある。
+それでも触らない理由は 3 つ: (1) この票の許可パスの外である、
+(2) 上限の数字と方式はオーナーの決定である、
+(3) **受入条件 1〜9 のどれも 192 KiB を超える添付を要求していない**
+（条件 1 の検査用ファイルは `zipfile` で組み立てた小さな ZIP で、作業場所では `73 passed`）。
+
+**矛盾は当番が作った。** 05:23 の裁定で `T-PH6-142` へ切り出したのに、
+`Implementation Details` 2 に「1 形式 10 MiB」が残っていたため、
+ワーカーは本文に従って正しく止まった。そこで**本文の該当段落を書き換えた**
+（受入条件は 1 文字も変えていない）。`status` を `todo` に戻し、試行 1/3・審査 1/2 のまま。
