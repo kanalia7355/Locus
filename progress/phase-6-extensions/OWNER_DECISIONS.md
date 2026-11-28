@@ -3334,3 +3334,67 @@ NI extractor appends `[section]` header lines to the body unconditionally, so a 
 - Exact flattened output correctness for exotic nested inputs (dotted keys, top-level scalars, non-ASCII) was reasoned through, not executed.
 - Collateral effects of the widened format table on suites beyond the task's `test_cmd` (e.g. `tests/test_connectors.py`) were not run in this review context; the controller-reported green run covered the specified command set (64 passed, lint/format/secret-scan green).
 - The observed inconsistency between the backend format table and hardcoded format strings in `frontend/src/App.tsx` was not adjudicated here (outside `allowed_paths`, unchanged by the implementer).
+
+## T-PH6-137 — worker wrote outside its workspace (2026-11-29T04:55:36+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH6-137
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 7/54 stops/dispatches
+appeared:
+ M backend/app/formats.py
+ M backend/app/sandbox.py
+ M backend/app/service.py
+ M tests/test_document_formats.py
+ M tests/test_sandbox_boundary.py
+
+**Answer** (2026-11-29 05:23, orchestrator): **停止は正しい。ワーカー側の逸脱である。
+仕事は 1 行も消さずに退避し、本体チェックアウトだけ戻した。試行も審査サイクルも
+消費していない（`status` は `todo`、試行 1/3、審査 1/2）。**
+
+測ったこと。**ワークスペースには審査済みの試行 1 の仕事が残っている**
+（5 ファイル **806 行追加**、すべて許可パス内）。**本体チェックアウトに在ったのは
+それとは別の内容**で（同じ 5 ファイル、`git diff` **1089 行**）、1 ファイルずつ
+比べて**5 本すべてが別物**であることを確かめた —— 試行 2 は本体チェックアウトの
+上で書き直していた。退避先は `../.jobloop-Locus/escaped/2026-11-29/`
+（`T-PH6-137-0455-*` と `-full.diff` 1089 行）。**退避した写しが戻す前の
+作業ファイルとバイト単位で同一であることを確かめてから戻した。手で合流させていない。**
+
+**審査の指摘 3 件のうち 2 件は、この票の仕事ではないので別票へ出した**（落としていない）。
+
+- **High「HTTP の入口が 262144 文字で止まるので 10 MiB に届かない」→ `T-PH6-142`。**
+  当番が `backend/app/main.py:91` を読んで確かめた。**その file はこの票の
+  許可パスに入っていない**（レビュアー自身も outside allowed paths と書いている）。
+  受入条件 1 が要求しているのは合成した小さな ZIP での upload であり、
+  10 MiB は条件ではなく Implementation Details に当番が置いた既定値である。
+  **ただし実在の欠陥なので、オーナー判断の器として起票した**（下の `T-PH6-142` の項）。
+- **Medium「抽出イメージに `defusedxml` が無い」→ `T-PH6-143`。**
+  これはこの票が作った穴ではなく、**すでに合流している `T-PH6-106` の
+  `import yaml` / `import defusedxml` に先に開いている**。
+  エンジン無しでも証明できる側（イメージが宣言する package と抽出器の import の
+  一致）で条件を書いた。実機検証は `T-PH6-135` のままである。
+
+**この票に残るのは Medium 1 件**（ZIP 爆弾の検査が守りを区別していない）で、
+受入条件 3 が名指ししているので**この票の仕事である**。票の先頭に
+「次の審査は条件 1〜8 だけで判定し、移した 2 件を蒸し返さないこと。
+蒸し返した場合は E3 で越える」と書いた。
+
+## T-PH6-142 — 添付の入口の上限と方式 (2026-11-29T05:23:00+09:00)
+
+**Question**: いまの入口は `backend/app/main.py:91` で 262144 文字に固定されており、
+base64 のデコード後で約 192 KiB を超える添付は、形式ごとの上限に辿り着く前に 422 で落ちる。
+`T-PH6-137`（Office）以降が置く 1 形式 10 MiB は、この入口が開かないと画面の上で実現しない。
+ご判断いただきたいのは 3 点: (1) 方式（A いまの JSON + base64 のまま上限だけ上げる／
+B multipart の入口を別に足す）、(2) 上限の数字（A なら 10 MiB を通すのに 14680064 必要）、
+(3) この入口に別の制限を足すか。当番の推奨は A・14680064・何も足さない。
+判断材料と理由は `progress/phase-6-extensions/tasks/T-PH6-142.md` に全部書いた。
+
+**Context**
+
+当番が起票した。`T-PH6-137` の審査が出した High の指摘が元で、
+あの票の許可パスでは直せない（`backend/app/main.py` が入っていない）。
+この決定を待っている間、ほかの票は止まらない。

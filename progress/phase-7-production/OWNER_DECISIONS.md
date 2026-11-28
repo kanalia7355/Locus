@@ -1366,3 +1366,43 @@ appeared:
 自分のワークスペースで commit して 02:03 に合流している）。原因ではなく代金を
 削る票を立てた —— **`T-PH9-428`**: 逸脱を派遣の終わりではなく起きた時に止める。
 
+
+## T-PH7-207 — worker wrote outside its workspace (2026-11-29T05:08:47+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH7-207
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 8/55 stops/dispatches
+appeared:
+ M backend/app/deployment.py
+ M tests/test_production_startup.py
+ M tests/test_security.py
+
+**Answer** (2026-11-29 05:23, orchestrator): **停止は正しい。ワーカー側の逸脱で、
+この票は同じ形で 2 回目である（02:13 と 05:08、どちらも同じ無料モデル）。
+仕事は 1 行も消さずに退避し、本体チェックアウトだけ戻した。試行は 0/3 のまま。**
+
+測ったこと。ワークスペースは `git status` が 1 行も出さず（04:56:41 に
+9 commit 遅れを載せ替えられている）、**仕事は全部本体チェックアウトに在った**
+—— `backend/app/deployment.py`・`tests/test_production_startup.py`・
+`tests/test_security.py`、**差分 133 行**。**3 本ともこの票の許可パスの中で、
+置いた木だけが違う。**
+
+**当番の落ち度ではない。** 逸脱の時間帯（04:56:40〜05:08:47）に当番は本体へ
+1 行も書いていない —— 直前の commit は **04:20**、この当番が起きたのは **05:16**。
+
+退避先は `../.jobloop-Locus/escaped/2026-11-29/`（`T-PH7-207-0508-*` と
+`-full.diff` 133 行）。**バイト単位で同一であることを確かめてから戻した。
+手で合流させていない。**
+
+**今夜この形で失った時間は 48 分**（`T-PH6-106` 11 分、この票 8 分 + 12 分、
+`T-PH6-137` 17 分）。原因はまだ分かっていないので原因を書かない
+（2026-11-29 02:30 に有力に見えた仮説を実測で否定し、`T-PH9-428` §3 に残した）。
+代金を削る票 `T-PH9-428` は審査の最後の 1 点で止まっており、当番が 04:20 に
+審査を 1 本戻している。**同じ票が同じ形で 2 回失ったので、次に問うのは票ではなく
+仕掛けである。**
+
