@@ -1460,3 +1460,31 @@ appeared:
 **この票の作業場所は空だったので、この退避が唯一の控えである。**
 3 本ともこの票の許可パスの中であり、書いた木が違っただけである。
 `status` を `todo` に戻した。試行 0/3 のまま。受入条件は変えていない。
+
+## T-PH7-216 — worker wrote outside its workspace (2026-11-29T08:39:01+09:00)
+
+**Question**: The main checkout changed while the job ran, so the session was stopped, the escaped files were evacuated, and the checkout was restored. Inspect the evacuated copy and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH7-216
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 11/62 stops/dispatches
+evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH7-216
+appeared:
+ M backend/app/main.py
+
+## T-PH7-206 — worker wrote outside its workspace (2026-11-29T08:41:18+09:00)
+
+**Question**: The main checkout changed while the job ran, so the session was stopped, the escaped files were evacuated, and the checkout was restored. Inspect the evacuated copy and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH7-206
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 12/63 stops/dispatches
+evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH7-206
+appeared:
+?? backend/app/credentials.py
