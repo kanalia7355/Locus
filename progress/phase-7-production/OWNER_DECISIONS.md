@@ -1326,3 +1326,43 @@ Windows は標準の `ctypes` から DPAPI を呼べるので**新しい第三�
   「対象外」として**分かる形で**返す（黙って空にしない）。形式の拡張は
   `DATA-007`（`T-PH6-106` 以降）の仕事。
 - **試験は合成の応答のみ。** 実在のアカウント・資格情報・通信を必要としない。
+
+## T-PH7-207 — worker wrote outside its workspace (2026-11-29T02:13:00+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH7-207
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 6/48 stops/dispatches
+appeared:
+ M backend/app/deployment.py
+ M tests/test_production_startup.py
+
+**Answer** (2026-11-29 02:35, orchestrator): **停止は正しい。ワーカー側の逸脱である。
+仕事は 1 本も消さずに退避し、本体チェックアウトだけ戻した。試行は消費していない
+（`status` は `todo`、試行 0/3 のまま）。**
+
+測ったこと。`../.jobloop-Locus/workspaces/T-PH7-207` は `git status` が **1 行も出さず**、
+`HEAD` は統合枝の先端のまま自分の commit は 0 件 —— **仕事は全部本体チェックアウトに
+在った**（`backend/app/deployment.py` と `tests/test_production_startup.py`、
+**差分 297 行**）。**2 本ともこの票の許可パスの中で、置いた木だけが違う。**
+停止記録の `appeared:` 2 行と完全に一致する。
+
+**当番の落ち度ではない。** 逸脱の時間帯（02:04:36〜02:13:00）に当番は本体へ
+1 行も書いていない —— 直前の commit は **00:28**、この当番が起きたのは **02:16** で、
+逸脱は当番が起きる前に終わっている。停止記録も
+`marker=.jobloop/orchestrator-busy present=False` と書いている。
+
+退避先は `../.jobloop-Locus/escaped/2026-11-29/`（2 本と `T-PH7-207-full.diff` 297 行）。
+**手で合流させていない** —— レビューできない仕事を入れないのがこの停止の目的である。
+
+**同じ形が今夜 3 件、すべて `opencode/iceman-free`** である（`T-PH6-106` 00:01、
+この票 02:13、`T-PH7-216` 02:13 以降）。`agy/*` 10 種は 120 派遣で 0 件。
+**原因はまだ分かっておらず、「セッションが記録している作業ディレクトリ」では
+判別できないことを実測で確かめた**（同じ夜・同じ模型の `T-PH6-134` は同じ記録値のまま
+自分のワークスペースで commit して 02:03 に合流している）。原因ではなく代金を
+削る票を立てた —— **`T-PH9-428`**: 逸脱を派遣の終わりではなく起きた時に止める。
+
