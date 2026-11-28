@@ -1,5 +1,7 @@
 """Transactional prototype services; production adapters remain undecided."""
 
+import base64
+import binascii
 import hashlib
 import json
 import math
@@ -3310,6 +3312,25 @@ class Service:
         if total >= DOCUMENT_LIMIT or personal >= OWNER_DOCUMENT_LIMIT:
             fail(429, "検証環境の資料数上限です。不要な資料を削除してください")
 
+    @staticmethod
+    def _validate_binary_upload_content(content: str, document_format: Any) -> str:
+        """Validate base64-encoded binary upload content and return it for storage.
+
+        Binary/document formats are sent as base64 in the JSON content field.
+        The decoded byte length is enforced against the format's max_bytes.
+        """
+        if not isinstance(content, str) or not content.strip():
+            fail(422, "本文は空でないファイルにしてください")
+        try:
+            decoded = base64.b64decode(content.encode("ascii"), validate=True)
+        except (ValueError, binascii.Error, UnicodeEncodeError):
+            fail(422, "本文はbase64でエンコードされたファイルにしてください")
+        if not decoded:
+            fail(422, "本文は空でないファイルにしてください")
+        if len(decoded) > document_format.max_bytes:
+            fail(422, "ファイルサイズが上限を超えています")
+        return base64.b64encode(decoded).decode("ascii")
+
     def upload(
         self,
         actor: Principal,
@@ -3322,12 +3343,16 @@ class Service:
         document_format = format_for(name)
         if unsafe_document_name(name) or document_format is None:
             fail(422, "対応していない形式か、安全でないファイル名です。")
-        if (
-            not content.strip()
-            or len(content.encode("utf-8")) > document_format.max_bytes
-            or any(ord(c) < 32 and c not in "\n\r\t\f" for c in content)
-        ):
-            fail(422, "本文は空でないUTF-8テキスト、256 KiB以内にしてください")
+        if document_format.kind == "text":
+            if (
+                not content.strip()
+                or len(content.encode("utf-8")) > document_format.max_bytes
+                or any(ord(c) < 32 and c not in "\n\r\t\f" for c in content)
+            ):
+                fail(422, "本文は空でないUTF-8テキスト、256 KiB以内にしてください")
+            stored_content = content
+        else:
+            stored_content = self._validate_binary_upload_content(content, document_format)
         if kind not in {"personal", "attachment"}:
             fail(422, "新規資料は個人資料または会話添付として登録してください")
         with self.db() as db:
@@ -3343,7 +3368,16 @@ class Service:
             db.execute(
                 "INSERT INTO documents (id,owner_id,project_id,kind,name,content,status,"
                 "conversation_id,created) VALUES (?,?,?,?,?,?,'queued',?,?)",
-                (document, actor.id, project, kind, name, content, conversation, time.time()),
+                (
+                    document,
+                    actor.id,
+                    project,
+                    kind,
+                    name,
+                    stored_content,
+                    conversation,
+                    time.time(),
+                ),
             )
             self._audit(db, actor.id, "document.upload", document)
             return self._metadata(
@@ -3406,7 +3440,20 @@ class Service:
                 "extraction_failed",
                 "対応していない形式のため隔離中です。本文は検索に使いません",
             )
-        result = extract_with_sandbox(doc_format.extractor, raw_content)
+        extract_input: str | bytes = raw_content
+        if doc_format.kind != "text":
+            try:
+                extract_input = base64.b64decode(raw_content.encode("ascii"), validate=True)
+            except (ValueError, binascii.Error, UnicodeEncodeError, AttributeError):
+                return (
+                    False,
+                    None,
+                    "subprocess",
+                    json.dumps(SUBPROCESS_GUARANTEES, ensure_ascii=False),
+                    "extraction_failed",
+                    "本文を安全に抽出できなかったため隔離中です。本文は検索に使いません",
+                )
+        result = extract_with_sandbox(doc_format.extractor, extract_input)
         sandbox = result.sandbox if result.sandbox in {"docker", "subprocess"} else "subprocess"
         guarantees_json = json.dumps(result.guarantees, ensure_ascii=False)
         if not result.success or result.content is None:

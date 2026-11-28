@@ -646,3 +646,25 @@ def test_docker_client_env_preserves_connection_vars_without_leaking_secrets(mon
     assert client_env.get("DOCKER_CERT_PATH") == "/certs/client"
     assert client_env.get("DOCKER_CONFIG") == "/cfg/docker"
     assert "EXTRACTED_VAR" not in client_env
+
+
+def test_extract_with_sandbox_accepts_bytes_for_ooxml() -> None:
+    """T-PH6-137: byte path allows OOXML extraction through the sandbox child process."""
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "word/document.xml",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>byte-path</w:t></w:r></w:p></w:body></w:document>",
+        )
+        zf.writestr("[Content_Types].xml", "<Types/>")
+
+    result = app.sandbox.extract_with_sandbox("docx_text", buf.getvalue())
+    assert result.success is True, result.error_message
+    assert result.content is not None
+    envelope = json.loads(result.content)
+    assert envelope["body"] == "byte-path"
