@@ -15,6 +15,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 from contextlib import suppress
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -399,11 +400,14 @@ def bounded(
     cwd: str,
     input: str,  # noqa: A002 — mirrors subprocess.run's signature for `runner`
     timeout: float,
+    cancel: threading.Event | None = None,
     **options: Any,
 ) -> subprocess.CompletedProcess[str]:
     """`subprocess.run`, except a timeout takes the whole process tree with it.
 
-    Raises `subprocess.TimeoutExpired`, like the call it replaces.
+    `cancel`, when set, stops the session the same way a timeout does: the whole
+    process tree is killed and `TimeoutExpired` is raised. The controller uses it
+    to end a dispatch that has already been judged an escape.
     """
     options.pop("capture_output", None)
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
@@ -417,16 +421,73 @@ def bounded(
         start_new_session=sys.platform != "win32",
         **options,
     )
+    if cancel is None:
+        try:
+            out, err = process.communicate(input=input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            kill_tree(process)
+            # The handles are closed now, so this drain cannot block for long; a
+            # second expiry is still possible and still means the same thing.
+            with suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=30)
+            raise
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+    captured: dict[str, str] = {"out": "", "err": ""}
+
+    def drain(stream: Any, key: str) -> None:
+        try:
+            captured[key] = stream.read() if stream else ""
+        except Exception:
+            captured[key] = ""
+
+    threads = [
+        threading.Thread(target=drain, args=(process.stdout, "out"), daemon=True),
+        threading.Thread(target=drain, args=(process.stderr, "err"), daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
     try:
-        out, err = process.communicate(input=input, timeout=timeout)
+        if process.stdin:
+            process.stdin.write(input)
+            process.stdin.close()
+    except Exception:
+        with suppress(Exception):
+            if process.stdin:
+                process.stdin.close()
+
+    import time as _time
+
+    end = _time.monotonic() + timeout
+    try:
+        while True:
+            if cancel.is_set():
+                kill_tree(process)
+                for thread in threads:
+                    thread.join(timeout=30)
+                raise subprocess.TimeoutExpired(
+                    command, timeout, output=captured["out"], stderr=captured["err"]
+                )
+            remaining = end - _time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(
+                    command, timeout, output=captured["out"], stderr=captured["err"]
+                )
+            try:
+                process.wait(timeout=min(1.0, max(0.05, remaining)))
+                break
+            except subprocess.TimeoutExpired:
+                continue
     except subprocess.TimeoutExpired:
         kill_tree(process)
-        # The handles are closed now, so this drain cannot block for long; a
-        # second expiry is still possible and still means the same thing.
-        with suppress(subprocess.TimeoutExpired):
-            process.communicate(timeout=30)
+        for thread in threads:
+            thread.join(timeout=30)
         raise
-    return subprocess.CompletedProcess(command, process.returncode, out, err)
+    for thread in threads:
+        thread.join(timeout=30)
+    return subprocess.CompletedProcess(
+        command, process.returncode, captured["out"], captured["err"]
+    )
 
 
 AGY_PREFIX = "agy/"
@@ -481,6 +542,7 @@ def run_agy(
     timeout: float,
     executable: str | None = None,
     runner: object | None = None,
+    cancel: threading.Event | None = None,
 ) -> Result:
     """Run one bounded agy session in `cwd` (second tier; owner decision E2).
 
@@ -515,16 +577,29 @@ def run_agy(
     )
     execute: Any = runner if callable(runner) else bounded
     try:
-        completed = execute(  # noqa: S603 — fixed CLI, no shell
-            command,
-            cwd=str(cwd),
-            input=message + "\n",
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        try:
+            completed = execute(  # noqa: S603 — fixed CLI, no shell
+                command,
+                cwd=str(cwd),
+                input=message + "\n",
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                cancel=cancel,
+            )
+        except TypeError:
+            completed = execute(  # noqa: S603 — fixed CLI, no shell
+                command,
+                cwd=str(cwd),
+                input=message + "\n",
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
     except subprocess.TimeoutExpired:
         return Result(Ending.TIMEOUT, "", model, [f"no reply within {timeout:.0f}s"])
     except OSError as error:
@@ -555,6 +630,7 @@ def run(
     executable: str | None = None,
     runner: object | None = None,
     db_path: Path | None = None,
+    cancel: threading.Event | None = None,
 ) -> Result:
     """Execute one archived, auto-approved session in `cwd`.
 
@@ -562,7 +638,13 @@ def run(
     """
     if model.startswith(AGY_PREFIX):
         return run_agy(
-            model, prompt, cwd=cwd, timeout=timeout, executable=executable, runner=runner
+            model,
+            prompt,
+            cwd=cwd,
+            timeout=timeout,
+            executable=executable,
+            runner=runner,
+            cancel=cancel,
         )
     passed_cwd = str(cwd)
     binary = executable or shutil.which("opencode")
@@ -590,16 +672,29 @@ def run(
     ]
     execute: Any = runner if callable(runner) else bounded
     try:
-        completed = execute(  # noqa: S603 — fixed CLI, no shell
-            command,
-            cwd=passed_cwd,
-            input=prompt,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        try:
+            completed = execute(  # noqa: S603 — fixed CLI, no shell
+                command,
+                cwd=passed_cwd,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                cancel=cancel,
+            )
+        except TypeError:
+            completed = execute(  # noqa: S603 — fixed CLI, no shell
+                command,
+                cwd=passed_cwd,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
     except subprocess.TimeoutExpired:
         return Result(
             Ending.TIMEOUT, "", model, [f"no reply within {timeout:.0f}s"], cwd=passed_cwd

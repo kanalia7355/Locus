@@ -12,6 +12,7 @@ import hashlib
 import re
 import shutil
 import subprocess
+import threading
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -46,6 +47,7 @@ class Settings:
     worker_timeout: float = 1800.0
     gate_timeout: float = 1800.0
     review_timeout: float = 1200.0
+    containment_interval: float = 15.0
     push: bool = False
 
     @property
@@ -343,6 +345,82 @@ class Controller:
                 shutil.rmtree(target, ignore_errors=True)
             elif target.exists():
                 target.unlink()
+
+    @staticmethod
+    def _safe_task_id(task_id: str) -> str:
+        safe = re.sub(r"[^A-Za-z0-9_-]", "_", task_id).strip("_")
+        return safe or "task"
+
+    def escape_destination(self, task: Task) -> Path:
+        """Where escaped main-checkout work is preserved, by date and task."""
+        stamp = self.now()[:10]
+        base = (
+            self.settings.repository.parent
+            / f".jobloop-{self.settings.repository.name}"
+            / "escaped"
+        )
+        return base / stamp / self._safe_task_id(task.id)
+
+    def evacuate_escaped(self, task: Task, moved: list[str]) -> Path:
+        """Copy escaped main-checkout files to the escape directory before reverting.
+
+        Returns the destination directory. Files that no longer exist are skipped;
+        a file that existed at detection is what AC4 requires us to preserve.
+        """
+        destination = self.escape_destination(task)
+        root = self.settings.repository.resolve()
+        for line in moved:
+            path = self.changed_path(line)
+            source = (self.settings.repository / path).resolve()
+            if root not in source.parents and source != root:
+                continue
+            if not source.is_file():
+                continue
+            target = destination / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        return destination
+
+    def revert_escaped(
+        self, moved: list[str], outside: str, pre_dispatch: dict[str, bytes | None]
+    ) -> None:
+        """Restore main-checkout paths that appeared during a dispatch.
+
+        Paths that were clean before dispatch are restored to HEAD (tracked) or
+        removed (untracked). Paths that were already dirty before dispatch are
+        restored to their pre-dispatch content so the operator's work is not lost.
+        """
+        outside_paths = {self.changed_path(line) for line in outside.splitlines() if line.strip()}
+        for line in moved:
+            path = self.changed_path(line)
+            status = line[:2]
+            target = self.settings.repository / path
+            if path in outside_paths:
+                content = pre_dispatch.get(path)
+                if content is None:
+                    if target.exists() or target.is_symlink():
+                        if target.is_dir():
+                            shutil.rmtree(target, ignore_errors=True)
+                        else:
+                            target.unlink()
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(content)
+                continue
+            if status == "??":
+                if target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
+                elif target.exists() or target.is_symlink():
+                    target.unlink()
+                continue
+            git(
+                self.settings.repository,
+                "checkout",
+                "HEAD",
+                "--",
+                path.replace("\\", "/"),
+                check=False,
+            )
 
     def repair(self, task: Task, repair: selfrepair.Repair) -> None:
         """Undo one of the loop's own messes, and say in the job file that it did.
@@ -864,10 +942,116 @@ class Controller:
         # reader to the wrong log and the wrong process list.
         task = self.set_fields(task, status="doing", assignee=model.split("/", 1)[0], model=model)
         outside = self.dirt(self.settings.repository)
+        outside_lines = set(outside.splitlines())
+        pre_dispatch: dict[str, bytes | None] = {}
+        for line in outside_lines:
+            path = self.changed_path(line)
+            target = self.settings.repository / path
+            try:
+                pre_dispatch[path] = target.read_bytes() if target.is_file() else None
+            except OSError:
+                pre_dispatch[path] = None
         self.roster.mark_dispatched(model)
-        started = time.monotonic()
-        result = self.dispatch(model, brief, cwd=tree, timeout=self.settings.worker_timeout)
-        elapsed = time.monotonic() - started
+        cancel = threading.Event()
+        dispatch_result: list[worker.Result] = []
+        dispatch_error: list[BaseException] = []
+
+        def _run_dispatch() -> None:
+            try:
+                try:
+                    dispatch_result.append(
+                        self.dispatch(
+                            model,
+                            brief,
+                            cwd=tree,
+                            timeout=self.settings.worker_timeout,
+                            cancel=cancel,
+                        )
+                    )
+                except TypeError:
+                    dispatch_result.append(
+                        self.dispatch(model, brief, cwd=tree, timeout=self.settings.worker_timeout)
+                    )
+            except BaseException as exc:  # noqa: BLE001 - report as unavailable, do not kill controller
+                dispatch_error.append(exc)
+
+        started = self.clock()
+        thread = threading.Thread(target=_run_dispatch, daemon=True, name=f"dispatch-{task.id}")
+        thread.start()
+        escaped_during: list[str] = []
+        interval = max(0.1, float(self.settings.containment_interval))
+        while thread.is_alive():
+            thread.join(timeout=interval)
+            if not thread.is_alive():
+                break
+            after_now = self.dirt(self.settings.repository)
+            moved_now = [
+                line
+                for line in sorted(set(after_now.splitlines()) - outside_lines)
+                if not self.bookkeeping(line)
+            ]
+            if not moved_now or self.operator_busy():
+                continue
+            litter_now = self._main_checkout_litter(task, tree, moved_now)
+            if litter_now:
+                self.discard(self.settings.repository, set(litter_now))
+                self.record(
+                    task,
+                    f"MAIN CHECKOUT LITTER REMOVED ({self.now()})",
+                    f"model={model}\n"
+                    f"{len(litter_now)} untracked file(s) outside `allowed_paths` that nothing in "
+                    f"the change refers to appeared in the main checkout and were deleted: "
+                    f"{', '.join(sorted(litter_now))}.\n"
+                    "These are scratch files rather than tracked source edits, so the job "
+                    "continues instead of stopping the branch.",
+                )
+                continue
+            escaped_during = moved_now
+            self.evacuate_escaped(task, escaped_during)
+            self.revert_escaped(escaped_during, outside, pre_dispatch)
+            cancel.set()
+            break
+        thread.join(timeout=30)
+        elapsed = self.clock() - started
+        if dispatch_error:
+            err = dispatch_error[0]
+            result = worker.Result(
+                worker.Ending.UNAVAILABLE, "", model, [f"dispatch raised: {err!r}"]
+            )
+        elif dispatch_result:
+            result = dispatch_result[0]
+        else:
+            result = worker.Result(
+                worker.Ending.TIMEOUT, "", model, ["dispatch ended without result"]
+            )
+
+        if escaped_during:
+            containment = self.roster.mark_containment_stop(
+                model, orchestrator_busy=self.operator_busy()
+            )
+            containment_note = (
+                f"containment {model}: {containment['containment_stops']}/"
+                f"{containment['dispatches']} stops/dispatches"
+            )
+            if containment["rested"]:
+                containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
+                self.note(containment_note)
+            return self.escalate(
+                task,
+                "worker wrote outside its workspace",
+                "The main checkout changed while the job ran, so the session was stopped, the "
+                "escaped files were evacuated, and the checkout was restored. Inspect the "
+                "evacuated copy and restore the checkout before the job is retried.",
+                f"model={model}\nworkspace={task.id}\n"
+                f"marker={self.busy_marker} present={self.operator_busy()}\n"
+                f"{containment_note}\n"
+                f"evacuated={self.escape_destination(task).as_posix()}\n"
+                f"appeared:\n"
+                + "\n".join(
+                    f"{line[:2]} {self.changed_path(line)}" for line in escaped_during[:25]
+                ),
+            )
+
         after = self.dirt(self.settings.repository)
         # Judge on what *appeared*, not on inequality. An escaping worker leaves
         # new uncommitted paths behind; nothing a worker does makes the
@@ -879,7 +1063,7 @@ class Controller:
         # `appeared:` and then nothing at all.
         moved = [
             line
-            for line in sorted(set(after.splitlines()) - set(outside.splitlines()))
+            for line in sorted(set(after.splitlines()) - outside_lines)
             if not self.bookkeeping(line)
         ]
         if moved and not self.operator_busy():
@@ -897,6 +1081,8 @@ class Controller:
                     "continues instead of stopping the branch.",
                 )
             else:
+                self.evacuate_escaped(task, moved)
+                self.revert_escaped(moved, outside, pre_dispatch)
                 containment = self.roster.mark_containment_stop(
                     model, orchestrator_busy=self.operator_busy()
                 )
@@ -910,12 +1096,13 @@ class Controller:
                 return self.escalate(
                     task,
                     "worker wrote outside its workspace",
-                    "The main checkout changed while the job ran, so this work is unreviewable. "
-                    "Inspect and restore the checkout before the job is retried.",
+                    "The main checkout changed while the job ran, so the escaped files were "
+                    "evacuated and the checkout was restored. Inspect the evacuated copy "
+                    "and restore the checkout before the job is retried.",
                     f"model={model}\nworkspace={task.id}\n"
                     f"marker={self.busy_marker} present={self.operator_busy()}\n"
                     f"{containment_note}\n"
-                    # Paths, not digests: the reader needs the filenames.
+                    f"evacuated={self.escape_destination(task).as_posix()}\n"
                     f"appeared:\n"
                     + "\n".join(f"{line[:2]} {self.changed_path(line)}" for line in moved[:25]),
                 )
