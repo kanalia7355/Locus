@@ -3294,3 +3294,19 @@ needs-owner-decision: `npm --prefix frontend run test:e2e` is not fully green in
 `appearance` 30・`workspace` 19・`a11y` 5）。**検査を 1 本足すだけで 429 に触りうる**
 ので、次に検査を足す票も同じ場所で止まる。3 本すべてに手当てを広げるのが
 縁から降りる道である。
+
+## T-PH6-106 — review cycle limit reached (2026-11-29T01:19:25+09:00)
+
+**Question**: The reviewer still requires changes, and the review cycle budget is spent (attempts 2/3, review cycles 2/2).
+
+**Context**
+
+NI extractor appends `[section]` header lines to the body unconditionally, so a header-only input (e.g. `sample.ini` with content `"[section]\n"`) produces a truthy body and is stored and chunked as `ready`, bypassing the empty-text fail-safe that the same change implements for JSON/YAML/TOML/XML/HTML and covers in the regression test for JSON/YAML/TOML. Concrete failure scenario: upload of a header-only `.ini` returns 201 and `process_next()` marks the document `ready` with a chunk indexed. Smallest recommended fix: treat sections without keys (and header-only input) as having no extractable text and fail safely.
+
+- Low, tests/test_document_formats.py:246-291: The AC1 table-driven test asserts only that the extracted body is non-empty and that at least one chunk exists; it never asserts the expected flattened body, so a regression that made a valid structured input produce raw/placeholder content would still pass the loop. Concrete failure scenario: if the JSON extractor regressed to echoing raw JSON text, the AC1 loop over valid JSON samples would still pass. Smallest recommended fix: assert the expected flattened content per table row inside the loop.
+
+## UNVERIFIED
+- Whether `python:3.13-slim` truly lacks PyYAML/defusedxml could not be executed here (no Docker engine in this context); the conclusion is from static reasoning and should be confirmed by a live run.
+- Exact flattened output correctness for exotic nested inputs (dotted keys, top-level scalars, non-ASCII) was reasoned through, not executed.
+- Collateral effects of the widened format table on suites beyond the task's `test_cmd` (e.g. `tests/test_connectors.py`) were not run in this review context; the controller-reported green run covered the specified command set (64 passed, lint/format/secret-scan green).
+- The observed inconsistency between the backend format table and hardcoded format strings in `frontend/src/App.tsx` was not adjudicated here (outside `allowed_paths`, unchanged by the implementer).
