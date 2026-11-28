@@ -471,8 +471,233 @@ body = content if content else None
 print(json.dumps({"body": body}), flush=True)
 """
 
+JSON_TEXT_EXTRACTOR_SOURCE: str = """\
+import json, sys
+
+def flatten(value, prefix, lines):
+    if isinstance(value, dict):
+        if not value:
+            return
+        for key, item in value.items():
+            child = f"{prefix}.{key}" if prefix else str(key)
+            flatten(item, child, lines)
+    elif isinstance(value, list):
+        if not value:
+            return
+        for index, item in enumerate(value):
+            child = f"{prefix}[{index}]" if prefix else f"[{index}]"
+            flatten(item, child, lines)
+    else:
+        rendered = json.dumps(value, ensure_ascii=False)
+        if prefix:
+            lines.append(f"{prefix}: {rendered}")
+        else:
+            lines.append(rendered)
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    lines = []
+    flatten(parsed, "", lines)
+    body = "\\n".join(lines).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+
+YAML_TEXT_EXTRACTOR_SOURCE: str = """\
+import json, sys
+import yaml
+
+def flatten(value, prefix, lines):
+    if isinstance(value, dict):
+        if not value:
+            return
+        for key, item in value.items():
+            child = f"{prefix}.{key}" if prefix else str(key)
+            flatten(item, child, lines)
+    elif isinstance(value, list):
+        if not value:
+            return
+        for index, item in enumerate(value):
+            child = f"{prefix}[{index}]" if prefix else f"[{index}]"
+            flatten(item, child, lines)
+    else:
+        rendered = json.dumps(value, ensure_ascii=False, default=str)
+        if prefix:
+            lines.append(f"{prefix}: {rendered}")
+        else:
+            lines.append(rendered)
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        parsed = yaml.safe_load(raw)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    if parsed is None:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    lines = []
+    flatten(parsed, "", lines)
+    body = "\\n".join(lines).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+
+XML_TEXT_EXTRACTOR_SOURCE: str = """\
+import json, sys
+import defusedxml.ElementTree as ET
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        root = ET.fromstring(raw)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    chunks = []
+    for text in root.itertext():
+        if text is None:
+            continue
+        cleaned = " ".join(text.split())
+        if cleaned:
+            chunks.append(cleaned)
+    body = "\\n".join(chunks).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+
+HTML_TEXT_EXTRACTOR_SOURCE: str = """\
+import json, sys
+from html.parser import HTMLParser
+
+class _TextExtractor(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._chunks = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in {"script", "style", "noscript"}:
+            self._skip_depth += 1
+
+    def handle_endtag(self, tag):
+        if tag.lower() in {"script", "style", "noscript"} and self._skip_depth > 0:
+            self._skip_depth -= 1
+
+    def handle_data(self, data):
+        if self._skip_depth == 0:
+            self._chunks.append(data)
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        parser = _TextExtractor()
+        parser.feed(raw)
+        parser.close()
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    chunks = []
+    for text in parser._chunks:
+        cleaned = " ".join(text.split())
+        if cleaned:
+            chunks.append(cleaned)
+    body = "\\n".join(chunks).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+
+TOML_TEXT_EXTRACTOR_SOURCE: str = """\
+import json, sys
+import tomllib
+
+def flatten(value, prefix, lines):
+    if isinstance(value, dict):
+        if not value:
+            return
+        for key, item in value.items():
+            child = f"{prefix}.{key}" if prefix else str(key)
+            flatten(item, child, lines)
+    elif isinstance(value, list):
+        if not value:
+            return
+        for index, item in enumerate(value):
+            child = f"{prefix}[{index}]" if prefix else f"[{index}]"
+            flatten(item, child, lines)
+    else:
+        rendered = json.dumps(value, ensure_ascii=False, default=str)
+        if prefix:
+            lines.append(f"{prefix}: {rendered}")
+        else:
+            lines.append(rendered)
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        parsed = tomllib.loads(raw)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    lines = []
+    flatten(parsed, "", lines)
+    body = "\\n".join(lines).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+
+INI_TEXT_EXTRACTOR_SOURCE: str = """\
+import configparser, json, sys
+
+def main():
+    raw = sys.stdin.read()
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
+    try:
+        parser.read_string(raw)
+    except configparser.MissingSectionHeaderError:
+        try:
+            parser.read_string("[DEFAULT]\\n" + raw)
+        except Exception:
+            print(json.dumps({"body": None}), flush=True)
+            return
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    lines = []
+    for section in parser.sections():
+        lines.append(f"[{section}]")
+        for key, value in parser.items(section, raw=True):
+            if section != parser.default_section and key in parser.defaults():
+                continue
+            lines.append(f"{key} = {value}")
+    if parser.defaults():
+        for key, value in parser.defaults().items():
+            lines.append(f"DEFAULT.{key} = {value}")
+    body = "\\n".join(lines).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+
 EXTRACTOR_SOURCE: dict[str, str] = {
     "plaintext": PLAINTEXT_EXTRACTOR_SOURCE,
+    "json_text": JSON_TEXT_EXTRACTOR_SOURCE,
+    "yaml_text": YAML_TEXT_EXTRACTOR_SOURCE,
+    "xml_text": XML_TEXT_EXTRACTOR_SOURCE,
+    "html_text": HTML_TEXT_EXTRACTOR_SOURCE,
+    "toml_text": TOML_TEXT_EXTRACTOR_SOURCE,
+    "ini_text": INI_TEXT_EXTRACTOR_SOURCE,
     "infinite_loop": """\
 import sys, json
 # Synthetic infinite-loop extractor – will be killed by timeout.

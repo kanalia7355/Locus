@@ -1343,7 +1343,7 @@ class Service:
         """Ingest one source object into the local documents store (1:1 slice)."""
         document_format = format_for(name)
         if unsafe_document_name(name) or document_format is None:
-            fail(422, "対応形式はUTF-8のtxt・md・csvです。安全なファイル名を指定してください")
+            fail(422, "対応していない形式か、安全でないファイル名です。")
         if (
             not content.strip()
             or len(content.encode("utf-8")) > document_format.max_bytes
@@ -3321,7 +3321,7 @@ class Service:
     ) -> Json:
         document_format = format_for(name)
         if unsafe_document_name(name) or document_format is None:
-            fail(422, "対応形式はUTF-8のtxt・md・csvです。安全なファイル名を指定してください")
+            fail(422, "対応していない形式か、安全でないファイル名です。")
         if (
             not content.strip()
             or len(content.encode("utf-8")) > document_format.max_bytes

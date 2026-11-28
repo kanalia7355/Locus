@@ -1,7 +1,11 @@
+from pathlib import Path
+
+import app.sandbox
 import pytest
 from app import formats
 from app.formats import DocumentFormat
 from app.main import create_app
+from app.scanner import CLEAN
 from app.service import Service, unsupported_extension
 from fastapi.testclient import TestClient
 
@@ -41,14 +45,52 @@ def format_row(extension: str, max_bytes: int = 262144) -> DocumentFormat:
     )
 
 
-def test_default_table_accepts_exactly_the_original_text_formats() -> None:
-    """The shipped table accepts .txt / .md / .csv and nothing else."""
-    assert formats.accepted_extensions() == frozenset({".txt", ".md", ".csv"})
-    assert formats.accepted_format_names() == ["txt", "md", "csv"]
+DEFAULT_ACCEPTED = [
+    "txt",
+    "md",
+    "csv",
+    "json",
+    "yaml",
+    "yml",
+    "xml",
+    "html",
+    "htm",
+    "toml",
+    "ini",
+    "tsv",
+    "rst",
+    "log",
+    "py",
+    "js",
+    "ts",
+    "tsx",
+    "jsx",
+    "java",
+    "c",
+    "h",
+    "cpp",
+    "hpp",
+    "cs",
+    "go",
+    "rb",
+    "php",
+    "swift",
+    "kt",
+    "rs",
+    "sh",
+    "sql",
+    "css",
+    "scss",
+]
+
+
+def test_default_table_accepts_the_shipped_text_and_code_formats() -> None:
+    """The shipped table keeps the original formats and adds the text/code set."""
+    assert formats.accepted_format_names() == DEFAULT_ACCEPTED
+    assert formats.accepted_extensions() == frozenset("." + name for name in DEFAULT_ACCEPTED)
     assert formats.max_content_bytes() == 262144
-    assert unsupported_extension("sample.txt") is False
-    assert unsupported_extension("sample.md") is False
-    assert unsupported_extension("sample.csv") is False
+    for name in ("sample.txt", "sample.md", "sample.csv"):
+        assert unsupported_extension(name) is False
     assert unsupported_extension("sample.pdf") is True
     assert unsupported_extension("sample.exe") is True
 
@@ -59,14 +101,19 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
     login(client)
     response = client.get("/api/formats", headers=ORIGIN)
     assert response.status_code == 200, response.text
-    assert response.json() == {
-        "formats": [
-            {"extension": ".txt", "kind": "text", "max_bytes": 262144, "extractor": "plaintext"},
-            {"extension": ".md", "kind": "text", "max_bytes": 262144, "extractor": "plaintext"},
-            {"extension": ".csv", "kind": "text", "max_bytes": 262144, "extractor": "plaintext"},
-        ],
-        "accepted_extensions": ["txt", "md", "csv"],
-        "max_file_bytes": 262144,
+    body = response.json()
+    assert body["accepted_extensions"] == DEFAULT_ACCEPTED
+    assert body["max_file_bytes"] == 262144
+    assert [row["extension"] for row in body["formats"]] == ["." + n for n in DEFAULT_ACCEPTED]
+    assert all(row["max_bytes"] == 262144 for row in body["formats"])
+    assert {row["extractor"] for row in body["formats"]} <= {
+        "plaintext",
+        "json_text",
+        "yaml_text",
+        "xml_text",
+        "html_text",
+        "toml_text",
+        "ini_text",
     }
     anonymous = client_for(service)
     assert anonymous.get("/api/formats").status_code == 401
@@ -176,3 +223,287 @@ def test_per_format_max_bytes_apply_to_upload_and_inventory(
     assert inventoried.json()["inventory"] == [{"name": "sample.log", "status": "too_large"}]
     catalogued = client.get("/api/formats", headers=ORIGIN)
     assert catalogued.json()["max_file_bytes"] == 10
+
+
+class _CleanScanner:
+    def scan(self, content: str):
+        return CLEAN
+
+
+def _sample_content(extractor: str) -> str:
+    samples = {
+        "plaintext": "plain text sample",
+        "json_text": '{"name":"alpha","items":[1,2],"nested":{"ok":true}}',
+        "yaml_text": "name: alpha\nitems:\n  - 1\n  - 2\nnested:\n  ok: true\n",
+        "xml_text": "<root><name>alpha</name><item>1</item><item>2</item></root>",
+        "html_text": "<html><body><h1>alpha</h1><p>item 1</p></body></html>",
+        "toml_text": 'name = "alpha"\nvalue = 1\n',
+        "ini_text": "[section]\nname = alpha\nvalue = 1\n",
+    }
+    return samples[extractor]
+
+
+def test_every_supported_extension_is_accepted_uploaded_and_extracted(
+    tmp_path: Path,
+) -> None:
+    """AC1: every extension in the table is accepted, uploadable, and extractable."""
+    service = Service(tmp_path / "ac1.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    catalog = client.get("/api/formats", headers=ORIGIN)
+    assert catalog.status_code == 200, catalog.text
+    accepted = set(catalog.json()["accepted_extensions"])
+
+    for row in formats.SUPPORTED_FORMATS:
+        ext = row.extension
+        name = f"sample{ext}"
+        assert ext.lstrip(".") in accepted, name
+        content = _sample_content(row.extractor)
+        uploaded = client.post(
+            "/api/documents",
+            json={
+                "project_id": "project-a",
+                "name": name,
+                "content": content,
+                "kind": "personal",
+            },
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        stored = client.get(f"/api/documents/{doc_id}", headers=ORIGIN)
+        assert stored.status_code == 200, f"{name}: {stored.text}"
+        body = stored.json()
+        assert body["status"] == "ready", f"{name}: {body}"
+        with service.db() as db:
+            row_db = db.execute("SELECT content FROM documents WHERE id=?", (doc_id,)).fetchone()
+            assert row_db is not None
+            extracted = str(row_db["content"])
+            assert extracted.strip(), f"{name}: empty extracted body"
+            chunks = db.execute(
+                "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+            ).fetchone()
+            assert chunks is not None and int(chunks["c"]) >= 1, f"{name}: no chunks"
+    service.close()
+
+
+def test_xml_html_do_not_leak_tags_into_extracted_body(tmp_path: Path) -> None:
+    """AC2: XML/HTML/HTM extraction returns text only, with no tags."""
+    service = Service(tmp_path / "ac2.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    cases = {
+        "sample.xml": "<root><secret>alpha</secret><item>beta</item></root>",
+        "sample.html": "<html><body><h1>alpha</h1><p>beta</p></body></html>",
+        "sample.htm": "<html><body><div>alpha</div><span>beta</span></body></html>",
+    }
+    for name, content in cases.items():
+        uploaded = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": content, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        with service.db() as db:
+            row_db = db.execute(
+                "SELECT content, status FROM documents WHERE id=?", (doc_id,)
+            ).fetchone()
+            assert row_db is not None
+            assert row_db["status"] == "ready", f"{name}: {dict(row_db)}"
+            extracted = str(row_db["content"])
+            assert "alpha" in extracted
+            assert "beta" in extracted
+            for tag in (
+                "<root",
+                "<secret",
+                "<item",
+                "<html",
+                "<body",
+                "<h1",
+                "<p",
+                "<div",
+                "<span",
+                "</",
+            ):
+                assert tag not in extracted, f"{name}: tag leaked: {tag!r} in {extracted!r}"
+    service.close()
+
+
+def test_xml_external_entity_and_yaml_unsafe_load_fail_safely(tmp_path: Path) -> None:
+    """AC3: dangerous XML/YAML payloads fail safely, not by executing/expanding."""
+    service = Service(tmp_path / "ac3.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    # (a) External entity - defusedxml must not read external resources.
+    xxe = (
+        "<?xml version='1.0'?>"
+        "<!DOCTYPE root [<!ENTITY ext SYSTEM 'file:///etc/passwd'>]>"
+        "<root>&ext;</root>"
+    )
+    uploaded_xxe = client.post(
+        "/api/documents",
+        json={"project_id": "project-a", "name": "xxe.xml", "content": xxe, "kind": "personal"},
+        headers=ORIGIN,
+    )
+    assert uploaded_xxe.status_code == 201, uploaded_xxe.text
+    xxe_id = uploaded_xxe.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row_db = db.execute(
+            "SELECT status, reason, content, failure_code FROM documents WHERE id=?", (xxe_id,)
+        ).fetchone()
+        assert row_db is not None
+        # Safe failure or ignore: must not read external entity, must not index it.
+        assert row_db["status"] in {"quarantined", "failed"}, dict(row_db)
+        assert (
+            str(row_db["failure_code"]).startswith("extraction_")
+            or row_db["status"] == "quarantined"
+        )
+        chunks = db.execute("SELECT text FROM chunks WHERE document_id=?", (xxe_id,)).fetchall()
+        assert chunks == []
+
+    # (b) Arbitrary object YAML - yaml.safe_load must not construct objects.
+    unsafe_yaml = "!!python/object/apply:os.system ['echo pwned']\n"
+    uploaded_yaml = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "unsafe.yaml",
+            "content": unsafe_yaml,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert uploaded_yaml.status_code == 201, uploaded_yaml.text
+    yaml_id = uploaded_yaml.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row_db = db.execute(
+            "SELECT status, reason, content, failure_code FROM documents WHERE id=?", (yaml_id,)
+        ).fetchone()
+        assert row_db is not None
+        assert row_db["status"] in {"quarantined", "failed"}, dict(row_db)
+        assert (
+            str(row_db["failure_code"]).startswith("extraction_")
+            or row_db["status"] == "quarantined"
+        )
+        chunks = db.execute("SELECT text FROM chunks WHERE document_id=?", (yaml_id,)).fetchall()
+        assert chunks == []
+
+    service.close()
+
+
+def test_extractors_use_defusedxml_and_safe_load_and_live_in_sandbox() -> None:
+    """AC3/AC5: extractor sources show defusedxml + yaml.safe_load and live in sandbox."""
+    xml_src = app.sandbox.EXTRACTOR_SOURCE["xml_text"]
+    yaml_src = app.sandbox.EXTRACTOR_SOURCE["yaml_text"]
+    assert "defusedxml" in xml_src
+    assert "xml.etree.ElementTree" not in xml_src.replace("defusedxml.ElementTree", "")
+    assert "yaml.safe_load" in yaml_src
+    assert "yaml.load(" not in yaml_src.replace("yaml.safe_load(", "")
+
+    for name in ["json_text", "yaml_text", "xml_text", "html_text", "toml_text", "ini_text"]:
+        assert name in app.sandbox.EXTRACTOR_SOURCE
+        src = app.sandbox.EXTRACTOR_SOURCE[name]
+        assert "sys.stdin" in src
+        assert "json.dumps" in src
+
+    # AC5: main process must not import parser modules used by these extractors.
+    import backend.app.formats as formats_mod
+    import backend.app.service as service_mod
+
+    for mod in (formats_mod, service_mod, app.sandbox):
+        mod_vars = vars(mod)
+        assert "defusedxml" not in mod_vars
+        assert "yaml" not in mod_vars
+        assert "tomllib" not in mod_vars
+        assert "ElementTree" not in mod_vars
+
+
+def test_plaintext_csv_md_behavior_unchanged(tmp_path: Path) -> None:
+    """AC7: original .txt/.md/.csv behavior remains unchanged."""
+    service = Service(tmp_path / "ac7.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+    for name, content in [
+        ("sample.txt", "plain text"),
+        ("sample.md", "# title\n\nbody"),
+        ("sample.csv", "a,b\n1,2\n"),
+    ]:
+        uploaded = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": content, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True
+        with service.db() as db:
+            row_db = db.execute(
+                "SELECT status, content FROM documents WHERE id=?", (doc_id,)
+            ).fetchone()
+            assert row_db is not None
+            assert row_db["status"] == "ready", name
+            assert str(row_db["content"]) == content, name
+    service.close()
+
+
+def test_empty_structured_containers_fail_safely(tmp_path: Path) -> None:
+    """Empty JSON/YAML/TOML containers have no extractable text and must fail safely."""
+    service = Service(tmp_path / "ac-empty.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    cases = [
+        ("empty.json", "{}"),
+        ("empty-array.json", "[]"),
+        ("empty.yaml", "{}\n"),
+        ("empty-array.yaml", "[]\n"),
+        ("empty.toml", "# empty\n"),
+    ]
+    for name, content in cases:
+        uploaded = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": content, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        with service.db() as db:
+            row_db = db.execute(
+                "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+                (doc_id,),
+            ).fetchone()
+            assert row_db is not None
+            assert row_db["status"] in {"quarantined", "failed"}, f"{name}: {dict(row_db)}"
+            assert (
+                str(row_db["failure_code"]).startswith("extraction_")
+                or row_db["status"] == "quarantined"
+            ), f"{name}: {dict(row_db)}"
+            chunks = db.execute(
+                "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+            ).fetchone()
+            assert chunks is not None and int(chunks["c"]) == 0, f"{name}: indexed empty container"
+    service.close()

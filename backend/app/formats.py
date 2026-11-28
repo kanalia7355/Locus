@@ -25,13 +25,46 @@ class DocumentFormat:
 
 # The one table to edit when the accepted format set changes. One row per
 # accepted format; adding or removing a row moves upload, inventory and the
-# formats API together. The default table keeps the original plain text formats
-# only; real extraction adapters (PDF, Office, image OCR) are assigned by name
-# here and land in later tasks.
+# formats API together.
 SUPPORTED_FORMATS: list[DocumentFormat] = [
     DocumentFormat(extension=".txt", kind="text", max_bytes=262144, extractor="plaintext"),
     DocumentFormat(extension=".md", kind="text", max_bytes=262144, extractor="plaintext"),
     DocumentFormat(extension=".csv", kind="text", max_bytes=262144, extractor="plaintext"),
+    # Structured text: extracted as human-readable flattened text, never raw markup.
+    DocumentFormat(extension=".json", kind="text", max_bytes=262144, extractor="json_text"),
+    DocumentFormat(extension=".yaml", kind="text", max_bytes=262144, extractor="yaml_text"),
+    DocumentFormat(extension=".yml", kind="text", max_bytes=262144, extractor="yaml_text"),
+    DocumentFormat(extension=".xml", kind="text", max_bytes=262144, extractor="xml_text"),
+    DocumentFormat(extension=".html", kind="text", max_bytes=262144, extractor="html_text"),
+    DocumentFormat(extension=".htm", kind="text", max_bytes=262144, extractor="html_text"),
+    DocumentFormat(extension=".toml", kind="text", max_bytes=262144, extractor="toml_text"),
+    DocumentFormat(extension=".ini", kind="text", max_bytes=262144, extractor="ini_text"),
+    # Tabular and plain prose text.
+    DocumentFormat(extension=".tsv", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".rst", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".log", kind="text", max_bytes=262144, extractor="plaintext"),
+    # Source code treated as plain text.
+    DocumentFormat(extension=".py", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".js", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".ts", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".tsx", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".jsx", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".java", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".c", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".h", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".cpp", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".hpp", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".cs", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".go", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".rb", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".php", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".swift", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".kt", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".rs", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".sh", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".sql", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".css", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".scss", kind="text", max_bytes=262144, extractor="plaintext"),
 ]
 
 
