@@ -6,13 +6,16 @@ the same validation can be driven directly without starting a server.
 
 Fail-closed: any unknown or missing required value causes a ``RuntimeError``
 so that a mis-configured production instance refuses to start rather than
-running without TLS or with overly permissive network binding.
+running without TLS or with overly permissive network binding. Outbound
+communication is denied by default and may only target explicitly enumerated
+destinations.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +46,13 @@ _DEVELOPMENT_ALLOWED_HOSTS = frozenset(
     "localhost",
 }
 
+# Bare IP literals or multi-label hostnames are valid outbound destinations.
+# Single-label names are not treated as enumerable destinations (loopback and
+# friends arrive here as IP literals), and wildcards are rejected upstream.
+_DESTINATION_HOST_PATTERN = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+
 
 @dataclass(frozen=True)
 class DeploymentConfig:
@@ -55,6 +65,7 @@ class DeploymentConfig:
     tls_termination: str | None
     private_interface: str | None
     trusted_proxy: str | None
+    allowed_outbound_hosts: tuple[str, ...] = ()
 
 
 def strip_host_port(host: str | None) -> str | None:
@@ -98,6 +109,21 @@ def is_client_allowed(client_host: str | None, config: DeploymentConfig) -> bool
     return any(address in network for network in config.client_networks)
 
 
+def is_outbound_allowed(host: str | None, config: DeploymentConfig) -> bool:
+    """Validate whether an outbound connection to ``host`` the allowlist permits.
+
+    Fail closed: an unconfigured allowlist denies every destination, and this
+    decision is made before any socket is opened (deny before connecting).
+    """
+    if host is None:
+        return False
+    bare = strip_host_port(host.strip()) or ""
+    if not bare:
+        return False
+    allowed = {str(entry).strip().lower() for entry in config.allowed_outbound_hosts}
+    return bare in allowed or host.strip().lower() in allowed
+
+
 def _reject(message: str) -> NoReturn:
     raise RuntimeError(message)
 
@@ -110,11 +136,56 @@ def _parse_bool_flag(environ: Mapping[str, str], name: str, default: str) -> boo
     return normalized == "true"
 
 
-def _validate_common_flags(environ: Mapping[str, str]) -> None:
-    if _parse_bool_flag(environ, "ALLOW_CLOUD_EGRESS", "false"):
+def _is_destination_host(value: str) -> bool:
+    """Return True for a bare IP literal or multi-label hostname destination."""
+    candidate = value.strip().lower()
+    if not candidate or "*" in candidate:
+        return False
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return _DESTINATION_HOST_PATTERN.fullmatch(candidate) is not None
+    return True
+
+
+def _allowed_outbound_hosts(environ: Mapping[str, str]) -> tuple[str, ...]:
+    """Resolve the explicit outbound destination allowlist (default: deny all).
+
+    ``ALLOW_CLOUD_EGRESS`` is unset or ``false`` by default, which denies every
+    outbound destination. An explicit comma-separated host list enumerates the
+    only destinations that may be contacted; values that are not such a list
+    (booleans included) keep the fail-closed posture of the flag.
+    """
+    raw = environ.get("ALLOW_CLOUD_EGRESS")
+    if raw is None:
+        raw = "false"
+    normalized = raw.strip().lower()
+    if normalized == "true":
+        _reject("Cloud egress is disabled (ALLOW_CLOUD_EGRESS)")
+    if normalized == "false":
+        return ()
+    hosts: list[str] = []
+    for part in raw.split(","):
+        host = part.strip().lower()
+        if not _is_destination_host(host):
+            _reject(f"Invalid ALLOW_CLOUD_EGRESS destination: {host}")
+        hosts.append(host)
+    return tuple(hosts)
+
+
+def _validate_common_flags(environ: Mapping[str, str]) -> tuple[str, ...]:
+    allowed_outbound_hosts = _allowed_outbound_hosts(environ)
+    cloud_raw = environ.get("ALLOW_CLOUD_EGRESS")
+    if cloud_raw is None:
+        cloud_raw = "false"
+    # Boolean posture for the flag; enumerated destinations arrive as host lists.
+    if cloud_raw.strip().lower() in {"true", "false"} and _parse_bool_flag(
+        environ, "ALLOW_CLOUD_EGRESS", "false"
+    ):
         _reject("Cloud egress is disabled (ALLOW_CLOUD_EGRESS)")
     if not _parse_bool_flag(environ, "LOCAL_ONLY_MODE", "true"):
         _reject("Only local mode is supported (LOCAL_ONLY_MODE)")
+    return allowed_outbound_hosts
 
 
 def _private_network_for(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
@@ -210,7 +281,7 @@ def _production_origins_for_hosts(hosts: list[str]) -> frozenset[str]:
 def load_deployment_config(environ: Mapping[str, str] | None = None) -> DeploymentConfig:
     """Read and validate environment settings, returning resolved deployment configuration."""
     env = os.environ if environ is None else environ
-    _validate_common_flags(env)
+    allowed_outbound_hosts = _validate_common_flags(env)
 
     raw_env = env.get("APP_ENV")
     app_env = "development" if raw_env is None else raw_env.strip()
@@ -231,6 +302,7 @@ def load_deployment_config(environ: Mapping[str, str] | None = None) -> Deployme
             tls_termination=None,
             private_interface=None,
             trusted_proxy=None,
+            allowed_outbound_hosts=allowed_outbound_hosts,
         )
 
     tls_termination, trusted_proxy = _validate_tls(env)
@@ -247,6 +319,7 @@ def load_deployment_config(environ: Mapping[str, str] | None = None) -> Deployme
         tls_termination=tls_termination,
         private_interface=private_interface,
         trusted_proxy=trusted_proxy,
+        allowed_outbound_hosts=allowed_outbound_hosts,
     )
 
 
