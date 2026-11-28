@@ -1169,3 +1169,25 @@ UNVERIFIED
 - The controller-reported deterministic gates (127 passed, lint, format, secret-scan) were recorded by the controller but not re-executed in this read-only review context, so they stand as recorded evidence only.
 - The live `agy`/`opencode` CLI cancel paths and stop latency at the production default (`containment_interval = 15.0`) were not exercised; the new tests stub the dispatch boundary.
 - `git checkout HEAD -- <path>` behaviour for staged escape entries was not verified by execution here.
+
+**Answer** (2026-11-29 04:20, orchestrator): **審査サイクルを 1 本戻す。E3 は使わない。
+直すのは検査の表明 1 行だけで、`jobloop/` の実装には触らせない。**
+
+残った指摘は 1 件（Low）で、`tests/test_jobloop_containment.py:237-240` の
+論理和の第 2 項が「逸脱の印が無ければ何でも通る」ため、その 1 行だけでは
+どの escalation が起きたかを証明しない —— **当番が実物を読んで、正しいと確認した**。
+これは受入条件 6 が名指ししている検査そのものに乗っているので**条件外ではない**。
+だから E3 ではなく、審査サイクルの回復で返す。
+
+ただし条件 6 の証明はその行に乗っていない。同じ検査は「派遣が止められていない」
+「退避関数が呼ばれたら落ちる」「捨てていない」「本文に `CONTAINMENT UNVERIFIED`」を
+別に表明している。弱いのは**重複した末尾 1 行**である。
+
+**指摘は 3 件 → 1 件に減り、レビュアー自身が前の 2 件を resolved と書いている。
+収束している審査なので、試行を使い切らせるより 1 本戻すほうが安い**
+（試行は 2/3 のまま、受入条件は 1 文字も変えていない）。
+
+票の先頭に「この周回で許す変更は 1 箇所だけ」と、レビュアーへの申し送り
+（resolved と書いた 2 件を蒸し返さないこと、`UNVERIFIED` の 3 点はどの条件も
+要求していないこと）を書いた。
+
