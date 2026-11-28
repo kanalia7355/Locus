@@ -1,16 +1,41 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+/** Log in and rotate the temporary password.
+ *
+ * A full-suite run logs in more often than the shared e2e backend allows
+ * (`service.py`: `_limit("peer:" + peer, 20)` — twenty logins a minute per
+ * peer, and every spec here comes from 127.0.0.1). When the run crosses that
+ * line the login is refused with 「試行回数が多いため」 and the temp-password
+ * screen never appears, which reads as a product failure but is the fixture's
+ * burst limit. Waiting the documented minute out is not a weakened check: the
+ * same rotation and workspace assertions run after the wait. `T-PH6-127`
+ * recorded this retry and it did not reach the repository.
+ */
 async function enter(page: Page, index: number) {
   await page.goto("/");
   await page.getByLabel("利用者ID").fill(`test-researcher-${index}`);
-  await page
-    .getByLabel("パスワード", { exact: true })
-    .fill("Synthetic-test-password-01!");
-  await page.getByRole("button", { name: "ログイン", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "仮パスワードの変更" }),
-  ).toBeVisible();
+  const password = page.getByLabel("パスワード", { exact: true });
+  const rotate = page.getByRole("heading", { name: "仮パスワードの変更" });
+  const limited = page
+    .getByRole("alert")
+    .filter({ hasText: "試行回数が多いため" });
+  for (let attempt = 0; ; attempt++) {
+    await password.fill("Synthetic-test-password-01!");
+    await page.getByRole("button", { name: "ログイン", exact: true }).click();
+    const arrived = await rotate
+      .waitFor({ state: "visible", timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+    if (arrived || attempt === 2 || !(await limited.isVisible())) break;
+    // Room for the wait regardless of the test's own budget.
+    test.info().setTimeout(test.info().timeout + 90_000);
+    await page.waitForTimeout(61_000);
+    // A fresh page clears the stale alert and the filled form.
+    await page.goto("/");
+    await page.getByLabel("利用者ID").fill(`test-researcher-${index}`);
+  }
+  await expect(rotate).toBeVisible();
   await page
     .getByLabel("仮パスワード", { exact: true })
     .fill("Synthetic-test-password-01!");
@@ -58,19 +83,12 @@ test("first login, source retrieval, history and logout use actual API", async (
   const selectedChunk = sourceDialog.getByRole("region", {
     name: "引用箇所 p.1 chunk 1",
   });
-  const closeButton = sourceDialog.getByRole("button", {
-    name: "閉じる",
-    exact: true,
-  });
-  // 初期フォーカスは「閉じる」である。製品の受入条件がそうなっている
-  // (T-PH6-125 / e53dfd6: entry animation 後の初期位置に置き、引用箇所は
-  // フォーカスを奪わずスクロールで見せる)。引用箇所へ寄せる表明は 11-06
-  // (2c32eaf) のもので、2 つの受入条件が矛盾していた。どちらが正しいかは
-  // オーナー判断として T-PH6-134 に出してある。ここでは現行の製品に合わせる。
-  // 引用箇所が見えていること・内容・Tab の行き先・Escape での復帰は落とさない。
-  await expect(closeButton).toBeFocused();
-  await expect(selectedChunk).toBeVisible();
-  // 引用箇所は tabindex=-1 なので Tab の行き先にはならない。閉じるの次に
+  // 引用箇所を伴って開いたときは、引用箇所が初期フォーカスを取る
+  // (T-PH6-134: 読み上げに「どこへ来たか」を伝える唯一の合図)。引用箇所を
+  // 伴わない経路では「閉じる」に置いたままで、そちらは
+  // 「a document opened without a citation ...」が検査する。
+  await expect(selectedChunk).toBeFocused();
+  // 引用箇所は tabindex=-1 なので Tab の行き先にはならない。引用箇所の次に
   // 来るのは関連資料ボタンである（DOM 順。閉じるは引用箇所より前にある）。
   await page.keyboard.press("Tab");
   await expect(related).toBeFocused();
@@ -86,9 +104,8 @@ test("first login, source retrieval, history and logout use actual API", async (
   await relatedRegion
     .getByRole("button", { name: "合成サンプル_成膜条件.txt" })
     .click();
-  // 開き直しでも初期フォーカスは「閉じる」。引用箇所が出ていることは残す。
-  await expect(closeButton).toBeFocused();
-  await expect(selectedChunk).toBeVisible();
+  // 開き直しでも、引用箇所を伴って開く以上は引用箇所がフォーカスを取る。
+  await expect(selectedChunk).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.getByRole("button", { name: /^成膜条件を比較/ }).first().click();
@@ -199,11 +216,9 @@ test("citations open the actual page and chunk and reject stale targets", async 
   const dialog = page.getByRole("dialog", { name: "出典の原文" });
   const selected = dialog.getByRole("region", { name: "引用箇所 p.2 chunk 1" });
   await expect(selected).toBeVisible();
-  // 初期フォーカスは「閉じる」（上と同じ理由。T-PH6-134 参照）。
-  // 引用箇所の可視性・内容・ページ位置は落とさない。
-  await expect(
-    dialog.getByRole("button", { name: "閉じる", exact: true }),
-  ).toBeFocused();
+  // 初期フォーカスは、引用箇所を伴って開いたので引用箇所に来る
+  // (T-PH6-134)。引用箇所の可視性・内容・ページ位置は落とさない。
+  await expect(selected).toBeFocused();
   await expect(selected).toContainText("uniqueanchor");
   await expect(dialog.locator(".source-document-name")).toHaveText(
     "合成サンプル_成膜条件.txt",
@@ -228,6 +243,38 @@ test("citations open the actual page and chunk and reject stale targets", async 
     "引用箇所が更新または削除",
   );
   await expect(dialog).not.toBeVisible();
+});
+
+test("a document opened without a citation keeps the initial focus on close", async ({
+  page,
+}) => {
+  // T-PH6-134: only an open-with-citation moves the initial focus to the cited
+  // chunk. The library path carries no chunk to announce, so the dialog still
+  // starts on its initial position ("閉じる", T-PH6-125) and Escape returns to
+  // the document that opened it.
+  await enter(page, 5);
+  await page.getByRole("button", { name: "個人資料", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "個人資料", exact: true }),
+  ).toBeVisible();
+  const documentButton = page.getByRole("button", {
+    name: "合成サンプル_成膜条件.txt",
+    exact: true,
+  });
+  await documentButton.click();
+  const dialog = page.getByRole("dialog", { name: "出典の原文" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "閉じる", exact: true }),
+  ).toBeFocused();
+  // No chunk is marked as a citation, so no region competes for the focus.
+  await expect(dialog.getByRole("region", { name: /^引用箇所/ })).toHaveCount(
+    0,
+  );
+  await expect(dialog).toContainText("処理温度180°C");
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(documentButton).toBeFocused();
 });
 
 test("related sources retain keyboard focus while pending and wrap long names", async ({
