@@ -8,6 +8,7 @@ directory from being treated as a fair attempt.
 from __future__ import annotations
 
 import subprocess
+import time
 from pathlib import Path
 
 from jobloop import worker
@@ -449,3 +450,22 @@ def test_agy_and_ollama_paths_succeed_when_opencode_db_is_absent(tmp_path: Path)
     assert ollama_res.db_directory is None
     assert ollama_res.cwd == str(workspace)
     assert not missing_db.exists()
+
+
+def test_bounded_cancel_with_non_positive_timeout_expires_immediately(tmp_path: Path) -> None:
+    """Review finding (T-PH9-428): cancel mode must not be unbounded when timeout<=0."""
+    import sys
+    import threading
+
+    cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
+    for timeout in (0, -1):
+        cancel = threading.Event()
+        started = time.monotonic()
+        try:
+            worker.bounded(cmd, cwd=str(tmp_path), input="", timeout=timeout, cancel=cancel)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise AssertionError(f"timeout={timeout} should raise TimeoutExpired")
+        elapsed = time.monotonic() - started
+        assert elapsed < 5.0, f"timeout={timeout} took {elapsed:.2f}s; cancel mode must not hang"
