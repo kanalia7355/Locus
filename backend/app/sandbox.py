@@ -676,11 +676,14 @@ def main():
         return
     lines = []
     for section in parser.sections():
-        lines.append(f"[{section}]")
+        section_lines = []
         for key, value in parser.items(section, raw=True):
             if section != parser.default_section and key in parser.defaults():
                 continue
-            lines.append(f"{key} = {value}")
+            section_lines.append(f"{key} = {value}")
+        if section_lines:
+            lines.append(f"[{section}]")
+            lines.extend(section_lines)
     if parser.defaults():
         for key, value in parser.defaults().items():
             lines.append(f"DEFAULT.{key} = {value}")
