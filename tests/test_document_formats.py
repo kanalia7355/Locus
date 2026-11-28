@@ -1,3 +1,6 @@
+import base64
+import io
+import zipfile
 from pathlib import Path
 
 import app.sandbox
@@ -81,14 +84,17 @@ DEFAULT_ACCEPTED = [
     "sql",
     "css",
     "scss",
+    "docx",
+    "xlsx",
+    "pptx",
 ]
 
 
 def test_default_table_accepts_the_shipped_text_and_code_formats() -> None:
-    """The shipped table keeps the original formats and adds the text/code set."""
+    """The shipped table keeps the original formats and adds the text/code and OOXML sets."""
     assert formats.accepted_format_names() == DEFAULT_ACCEPTED
     assert formats.accepted_extensions() == frozenset("." + name for name in DEFAULT_ACCEPTED)
-    assert formats.max_content_bytes() == 262144
+    assert formats.max_content_bytes() == 10485760
     for name in ("sample.txt", "sample.md", "sample.csv"):
         assert unsupported_extension(name) is False
     assert unsupported_extension("sample.pdf") is True
@@ -103,9 +109,14 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["accepted_extensions"] == DEFAULT_ACCEPTED
-    assert body["max_file_bytes"] == 262144
+    assert body["max_file_bytes"] == 10485760
     assert [row["extension"] for row in body["formats"]] == ["." + n for n in DEFAULT_ACCEPTED]
-    assert all(row["max_bytes"] == 262144 for row in body["formats"])
+    by_ext = {row["extension"]: row for row in body["formats"]}
+    for ext in (".txt", ".md", ".csv", ".json", ".yaml"):
+        assert by_ext[ext]["max_bytes"] == 262144
+    for ext in (".docx", ".xlsx", ".pptx"):
+        assert by_ext[ext]["kind"] == "document"
+        assert by_ext[ext]["max_bytes"] == 10485760
     assert {row["extractor"] for row in body["formats"]} <= {
         "plaintext",
         "json_text",
@@ -114,6 +125,9 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
         "html_text",
         "toml_text",
         "ini_text",
+        "docx_text",
+        "xlsx_text",
+        "pptx_text",
     }
     anonymous = client_for(service)
     assert anonymous.get("/api/formats").status_code == 401
@@ -230,6 +244,89 @@ class _CleanScanner:
         return CLEAN
 
 
+def _build_docx(paragraphs: list[str]) -> bytes:
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        + "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs)
+        + "</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", document_xml)
+    return buf.getvalue()
+
+
+def _build_xlsx(sheets: list[tuple[str, list[list[str]]]]) -> bytes:
+    workbook_sheets = []
+    rels = []
+    sheet_files: dict[str, str] = {}
+    for idx, (name, rows) in enumerate(sheets, start=1):
+        rid = f"rId{idx}"
+        target = f"worksheets/sheet{idx}.xml"
+        workbook_sheets.append(
+            f'<sheet name="{name}" sheetId="{idx}" '
+            f'r:id="{rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>'
+        )
+        rels.append(
+            f'<Relationship Id="{rid}" '
+            f'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+            f'Target="{target}"/>'
+        )
+        sheet_rows = []
+        for r_idx, row in enumerate(rows, start=1):
+            cells = []
+            for c_idx, value in enumerate(row, start=1):
+                col = chr(ord("A") + c_idx - 1)
+                ref = f"{col}{r_idx}"
+                cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>')
+            sheet_rows.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+        sheet_files[f"xl/{target}"] = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{''.join(sheet_rows)}</sheetData></worksheet>"
+        )
+
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f"<sheets>{''.join(workbook_sheets)}</sheets></workbook>"
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + "".join(rels)
+        + "</Relationships>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        for path, xml in sheet_files.items():
+            zf.writestr(path, xml)
+    return buf.getvalue()
+
+
+def _build_pptx(slides: list[list[str]]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        for idx, texts in enumerate(slides, start=1):
+            paras = "".join(f"<a:p><a:r><a:t>{t}</a:t></a:r></a:p>" for t in texts)
+            slide_xml = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+                f"<p:cSld><p:spTree>{paras}</p:spTree></p:cSld></p:sld>"
+            )
+            zf.writestr(f"ppt/slides/slide{idx}.xml", slide_xml)
+    return buf.getvalue()
+
+
 def _sample_content(extractor: str) -> tuple[str, str]:
     samples = {
         "plaintext": ("plain text sample", "plain text sample"),
@@ -253,6 +350,18 @@ def _sample_content(extractor: str) -> tuple[str, str]:
         "ini_text": (
             "[section]\nname = alpha\nvalue = 1\n",
             "[section]\nname = alpha\nvalue = 1",
+        ),
+        "docx_text": (
+            base64.b64encode(_build_docx(["alpha", "beta"])).decode("ascii"),
+            "alpha\nbeta",
+        ),
+        "xlsx_text": (
+            base64.b64encode(_build_xlsx([("Sheet1", [["alpha", "beta"]])])).decode("ascii"),
+            "[Sheet1]\nalpha\tbeta",
+        ),
+        "pptx_text": (
+            base64.b64encode(_build_pptx([["alpha", "beta"]])).decode("ascii"),
+            "[slide 1]\nalpha\nbeta",
         ),
     }
     return samples[extractor]
@@ -600,3 +709,290 @@ def test_keyed_ini_still_extracts(tmp_path: Path) -> None:
         ).fetchone()
         assert chunks is not None and int(chunks["c"]) >= 1
     service.close()
+
+
+def test_ooxml_office_formats_are_accepted_uploaded_and_extracted(tmp_path: Path) -> None:
+    """AC1: .docx/.xlsx/.pptx are accepted by /api/formats, upload, and extraction."""
+    service = Service(tmp_path / "ooxml.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    catalog = client.get("/api/formats", headers=ORIGIN)
+    assert catalog.status_code == 200, catalog.text
+    accepted = set(catalog.json()["accepted_extensions"])
+    assert {"docx", "xlsx", "pptx"} <= accepted
+
+    cases = [
+        (
+            "sample.docx",
+            base64.b64encode(_build_docx(["hello docx"])).decode("ascii"),
+            "hello docx",
+        ),
+        (
+            "sample.xlsx",
+            base64.b64encode(_build_xlsx([("S1", [["a", "b"]])])).decode("ascii"),
+            "[S1]\na\tb",
+        ),
+        (
+            "sample.pptx",
+            base64.b64encode(_build_pptx([["slide text"]])).decode("ascii"),
+            "[slide 1]\nslide text",
+        ),
+    ]
+    for name, content, expected in cases:
+        uploaded = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": content, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        with service.db() as db:
+            row_db = db.execute(
+                "SELECT status, content, failure_code, reason FROM documents WHERE id=?",
+                (doc_id,),
+            ).fetchone()
+            assert row_db is not None
+            assert row_db["status"] == "ready", f"{name}: {dict(row_db)}"
+            assert str(row_db["content"]) == expected, f"{name}: {row_db['content']!r}"
+    service.close()
+
+
+def test_xlsx_sheet_names_and_pptx_slide_numbers_appear(tmp_path: Path) -> None:
+    """AC2: xlsx body includes sheet names; pptx includes slide numbers; multi items."""
+    service = Service(tmp_path / "ooxml-multi.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    xlsx_bytes = _build_xlsx(
+        [
+            ("売上", [["Jan", "100"]]),
+            ("経費", [["Feb", "200"], ["Mar", "300"]]),
+        ]
+    )
+    pptx_bytes = _build_pptx([["First slide"], ["Second slide"], ["Third slide"]])
+
+    uploads = [
+        ("multi.xlsx", base64.b64encode(xlsx_bytes).decode("ascii")),
+        ("multi.pptx", base64.b64encode(pptx_bytes).decode("ascii")),
+    ]
+    ids: dict[str, str] = {}
+    for name, content in uploads:
+        resp = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": content, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert resp.status_code == 201, resp.text
+        ids[name] = resp.json()["id"]
+        assert service.process_next() is True
+
+    with service.db() as db:
+        xlsx_row = db.execute(
+            "SELECT status, content FROM documents WHERE id=?", (ids["multi.xlsx"],)
+        ).fetchone()
+        pptx_row = db.execute(
+            "SELECT status, content FROM documents WHERE id=?", (ids["multi.pptx"],)
+        ).fetchone()
+    assert xlsx_row is not None and xlsx_row["status"] == "ready", dict(xlsx_row or {})
+    assert pptx_row is not None and pptx_row["status"] == "ready", dict(pptx_row or {})
+    xlsx_body = str(xlsx_row["content"])
+    pptx_body = str(pptx_row["content"])
+    assert "[売上]" in xlsx_body
+    assert "[経費]" in xlsx_body
+    assert "Jan" in xlsx_body and "Feb" in xlsx_body and "Mar" in xlsx_body
+    assert "[slide 1]" in pptx_body
+    assert "[slide 2]" in pptx_body
+    assert "[slide 3]" in pptx_body
+    assert "First slide" in pptx_body and "Third slide" in pptx_body
+    service.close()
+
+
+def test_xlsx_shared_strings_are_resolved(tmp_path: Path) -> None:
+    """AC2/coverage: xlsx sharedStrings cell values are resolved into extracted text."""
+    service = Service(tmp_path / "ooxml-ss.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    # Build xlsx with sharedStrings.xml and t="s" cell references.
+    strings = ["共有A", "共有B"]
+    sst = "".join(f"<si><t>{v}</t></si>" for v in strings)
+    sst_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"{sst}</sst>"
+    )
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>"
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+        '<row r="2"><c r="A2" t="s"><v>1</v></c></row>'
+        "</sheetData></worksheet>"
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="共有シート" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        'Target="worksheets/sheet1.xml"/></Relationships>'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        zf.writestr("xl/sharedStrings.xml", sst_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    payload = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    resp = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "shared.xlsx",
+            "content": payload,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert resp.status_code == 201, resp.text
+    doc_id = resp.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row_db = db.execute(
+            "SELECT status, content FROM documents WHERE id=?", (doc_id,)
+        ).fetchone()
+        assert row_db is not None and row_db["status"] == "ready", dict(row_db or {})
+        body = str(row_db["content"])
+        assert "[共有シート]" in body
+        assert "共有A" in body
+        assert "共有B" in body
+    service.close()
+
+
+def test_ooxml_zip_bomb_fails_safely(tmp_path: Path) -> None:
+    """AC3: oversized OOXML (well-formed XML) fails safely with a reason, no process death."""
+    service = Service(tmp_path / "ooxml-bomb.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    # Build a well-formed OOXML zip whose document.xml uncompressed size exceeds the
+    # extractor's guard limit. This distinguishes size-guard behavior from XML parse failure.
+    over_limit = app.sandbox.OOXML_MAX_UNCOMPRESSED_BYTES + 1024
+    big_text = "A" * over_limit
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body><w:p><w:r><w:t>{big_text}</w:t></w:r></w:p></w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", document_xml)
+    bomb = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    resp = client.post(
+        "/api/documents",
+        json={"project_id": "project-a", "name": "bomb.docx", "content": bomb, "kind": "personal"},
+        headers=ORIGIN,
+    )
+    assert resp.status_code == 201, resp.text
+    doc_id = resp.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row_db = db.execute(
+            "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+            (doc_id,),
+        ).fetchone()
+        assert row_db is not None
+        assert row_db["status"] in {"quarantined", "failed"}, dict(row_db)
+        assert (
+            str(row_db["failure_code"]).startswith("extraction_")
+            or row_db["status"] == "quarantined"
+        )
+        chunks = db.execute(
+            "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+        ).fetchone()
+        assert chunks is not None and int(chunks["c"]) == 0
+    service.close()
+
+
+def test_ooxml_xxe_does_not_read_external(tmp_path: Path) -> None:
+    """AC4: defusedxml is used; external entity in document.xml is not read."""
+    service = Service(tmp_path / "ooxml-xxe.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    xxe_xml = (
+        '<?xml version="1.0"?>'
+        '<!DOCTYPE w:document [<!ENTITY ext SYSTEM "file:///etc/passwd">]>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>&ext;</w:t></w:r></w:p></w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", xxe_xml)
+    payload = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    resp = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "xxe.docx",
+            "content": payload,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert resp.status_code == 201, resp.text
+    doc_id = resp.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row_db = db.execute(
+            "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+            (doc_id,),
+        ).fetchone()
+        assert row_db is not None
+        assert row_db["status"] in {"quarantined", "failed"}, dict(row_db)
+        extracted = str(row_db["content"] or "")
+        assert "root:" not in extracted.lower()
+        chunks = db.execute("SELECT text FROM chunks WHERE document_id=?", (doc_id,)).fetchall()
+        assert all("root:" not in str(c["text"]).lower() for c in chunks)
+    service.close()
+
+
+def test_ooxml_extractors_are_in_sandbox_and_use_defusedxml() -> None:
+    """AC4/AC6: new extractors live in EXTRACTOR_SOURCE and use defusedxml + stdin.buffer."""
+    for name in ["docx_text", "xlsx_text", "pptx_text"]:
+        assert name in app.sandbox.EXTRACTOR_SOURCE
+        src = app.sandbox.EXTRACTOR_SOURCE[name]
+        assert "defusedxml" in src
+        assert "xml.etree.ElementTree" not in src.replace("defusedxml.ElementTree", "")
+        assert "sys.stdin.buffer.read()" in src
+        assert "zipfile" in src or "open_zip" in src
+    assert app.sandbox.OOXML_MAX_UNCOMPRESSED_BYTES == 32 * 1024 * 1024
+    assert app.sandbox.OOXML_MAX_MEMBERS == 512

@@ -65,6 +65,10 @@ SUPPORTED_FORMATS: list[DocumentFormat] = [
     DocumentFormat(extension=".sql", kind="text", max_bytes=262144, extractor="plaintext"),
     DocumentFormat(extension=".css", kind="text", max_bytes=262144, extractor="plaintext"),
     DocumentFormat(extension=".scss", kind="text", max_bytes=262144, extractor="plaintext"),
+    # Office OOXML (ZIP+XML). Extracted in the sandbox child process only.
+    DocumentFormat(extension=".docx", kind="document", max_bytes=10485760, extractor="docx_text"),
+    DocumentFormat(extension=".xlsx", kind="document", max_bytes=10485760, extractor="xlsx_text"),
+    DocumentFormat(extension=".pptx", kind="document", max_bytes=10485760, extractor="pptx_text"),
 ]
 
 

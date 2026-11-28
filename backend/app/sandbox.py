@@ -330,13 +330,21 @@ def _interpret(outcome: _Outcome, sandbox: str, guarantees: dict[str, str]) -> S
 # ---------------------------------------------------------------------------
 
 
+def _coerce_stdin_bytes(content: str | bytes | None) -> bytes:
+    if content is None:
+        return b""
+    if isinstance(content, bytes):
+        return content
+    return content.encode("utf-8")
+
+
 def _run_subscript(
     script: str,
     *,
     timeout: float = 30.0,
     output_limit: int = 8 * 1024 * 1024,
     cwd: str | None = None,
-    content: str | None = None,
+    content: str | bytes | None = None,
 ) -> SandboxResult:
     environment = _make_minimal_env()
     with tempfile.TemporaryDirectory(prefix="locus-extract-") as workdir:
@@ -344,7 +352,7 @@ def _run_subscript(
         environment.setdefault("TMP", workdir)
         outcome = _run_process(
             [sys.executable, "-c", script],
-            (content or "").encode("utf-8"),
+            _coerce_stdin_bytes(content),
             timeout=timeout,
             output_limit=output_limit,
             cwd=cwd or workdir,
@@ -428,7 +436,7 @@ def _run_docker(
     output_limit: int = 8 * 1024 * 1024,
     image: str = DEFAULT_DOCKER_IMAGE,
     interpreter: str = DEFAULT_DOCKER_INTERPRETER,
-    content: str | None = None,
+    content: str | bytes | None = None,
 ) -> SandboxResult:
     client_env = _make_docker_client_env()
     if not _docker_daemon_available(client_env, timeout=timeout):
@@ -441,7 +449,7 @@ def _run_docker(
     cmd = _docker_argv(image, interpreter, script)
     outcome = _run_process(
         cmd,
-        (content or "").encode("utf-8"),
+        _coerce_stdin_bytes(content),
         timeout=timeout,
         output_limit=output_limit,
         env=client_env,
@@ -656,6 +664,311 @@ def main():
 main()
 """
 
+# OOXML (ZIP+XML) extractors. They read raw bytes from stdin.buffer and must
+# never trust the archive: member names, member counts, and uncompressed sizes
+# are all bounded before parsing. XML is parsed with defusedxml.
+OOXML_MAX_MEMBERS = 512
+OOXML_MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
+
+OOXML_GUARD_SOURCE: str = """\
+import io, posixpath, zipfile
+
+MAX_MEMBERS = 512
+MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
+
+def safe_name(name):
+    if not name:
+        return False
+    if name.startswith("/") or name.startswith("\\\\"):
+        return False
+    # Reject drive letters and absolute-ish paths.
+    if len(name) >= 2 and name[1] == ":":
+        return False
+    normalized = name.replace("\\\\", "/")
+    parts = [p for p in normalized.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        return False
+    return True
+
+def open_zip(raw):
+    zf = zipfile.ZipFile(io.BytesIO(raw))
+    infos = zf.infolist()
+    if len(infos) > MAX_MEMBERS:
+        raise ValueError("too_many_members")
+    total = 0
+    for info in infos:
+        name = info.filename
+        if not safe_name(name):
+            raise ValueError("unsafe_member_name")
+        size = int(getattr(info, "file_size", 0) or 0)
+        if size < 0:
+            raise ValueError("bad_member_size")
+        total += size
+        if total > MAX_UNCOMPRESSED_BYTES:
+            raise ValueError("uncompressed_too_large")
+    return zf
+
+def read_member(zf, name):
+    # Read at most MAX_UNCOMPRESSED_BYTES+1 to stay bounded even if metadata lies.
+    with zf.open(name) as fh:
+        data = fh.read(MAX_UNCOMPRESSED_BYTES + 1)
+    if len(data) > MAX_UNCOMPRESSED_BYTES:
+        raise ValueError("uncompressed_too_large")
+    return data
+"""
+
+DOCX_TEXT_EXTRACTOR_SOURCE: str = (
+    """\
+import json, sys
+import defusedxml.ElementTree as ET
+"""
+    + OOXML_GUARD_SOURCE
+    + r"""
+WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+def paragraph_text(p):
+    parts = []
+    for node in p.iter():
+        if node.tag == WORD_NS + "t" and node.text:
+            parts.append(node.text)
+        elif node.tag == WORD_NS + "tab":
+            parts.append("\t")
+        elif node.tag in {WORD_NS + "br", WORD_NS + "cr"}:
+            parts.append("\n")
+    return "".join(parts).strip()
+
+def main():
+    raw = sys.stdin.buffer.read()
+    try:
+        with open_zip(raw) as zf:
+            names = set(zf.namelist())
+            doc_name = "word/document.xml"
+            if doc_name not in names:
+                print(json.dumps({"body": None}), flush=True)
+                return
+            xml_bytes = read_member(zf, doc_name)
+            root = ET.fromstring(xml_bytes)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    lines = []
+    for p in root.iter(WORD_NS + "p"):
+        text = paragraph_text(p)
+        if text:
+            lines.append(text)
+    body = "\n".join(lines).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+)
+
+XLSX_TEXT_EXTRACTOR_SOURCE: str = (
+    """\
+import json, sys, posixpath
+import defusedxml.ElementTree as ET
+"""
+    + OOXML_GUARD_SOURCE
+    + r"""
+MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+def local(tag):
+    return tag.split("}", 1)[1] if "}" in tag else tag
+
+def child_text(node):
+    parts = []
+    for t in node.iter():
+        if local(t.tag) == "t" and t.text:
+            parts.append(t.text)
+    return "".join(parts)
+
+def load_shared_strings(zf, names):
+    path = "xl/sharedStrings.xml"
+    if path not in names:
+        return []
+    root = ET.fromstring(read_member(zf, path))
+    strings = []
+    for si in root.iter():
+        if local(si.tag) == "si":
+            strings.append(child_text(si))
+    return strings
+
+def load_workbook_rels(zf, names):
+    rels_path = "xl/_rels/workbook.xml.rels"
+    mapping = {}
+    if rels_path not in names:
+        return mapping
+    root = ET.fromstring(read_member(zf, rels_path))
+    for rel in root.iter():
+        if local(rel.tag) != "Relationship":
+            continue
+        rid = rel.attrib.get("Id")
+        target = rel.attrib.get("Target", "")
+        if not rid or not target:
+            continue
+        # Resolve target relative to xl/
+        if target.startswith("/"):
+            resolved = target.lstrip("/")
+        else:
+            resolved = posixpath.normpath(posixpath.join("xl", target))
+        mapping[rid] = resolved
+    return mapping
+
+def load_sheet_order(zf, names):
+    wb_path = "xl/workbook.xml"
+    if wb_path not in names:
+        return []
+    rels = load_workbook_rels(zf, names)
+    root = ET.fromstring(read_member(zf, wb_path))
+    sheets = []
+    for node in root.iter():
+        if local(node.tag) != "sheet":
+            continue
+        name = node.attrib.get("name", "")
+        rid = node.attrib.get("{%s}id" % REL_NS) or node.attrib.get("r:id") or node.attrib.get("id")
+        target = rels.get(rid, "")
+        sheets.append((name, target))
+    return sheets
+
+def cell_value(cell, shared_strings):
+    t = cell.attrib.get("t", "")
+    if t == "inlineStr":
+        for n in cell.iter():
+            if local(n.tag) == "is":
+                return child_text(n).strip()
+        return ""
+    v_node = None
+    for n in cell:
+        if local(n.tag) == "v":
+            v_node = n
+            break
+    if v_node is None or v_node.text is None:
+        # formula string result may be in <is> or absent; try <is>
+        for n in cell.iter():
+            if local(n.tag) == "is":
+                return child_text(n).strip()
+        return ""
+    raw = v_node.text
+    if t == "s":
+        try:
+            idx = int(raw)
+        except Exception:
+            return raw.strip()
+        if 0 <= idx < len(shared_strings):
+            return str(shared_strings[idx]).strip()
+        return ""
+    if t == "b":
+        return "1" if raw.strip() == "1" else "0"
+    return raw.strip()
+
+def extract_sheet(zf, target, shared_strings):
+    if not target or target not in zf.namelist():
+        return []
+    root = ET.fromstring(read_member(zf, target))
+    rows_out = []
+    for row in root.iter():
+        if local(row.tag) != "row":
+            continue
+        vals = []
+        for cell in row:
+            if local(cell.tag) != "c":
+                continue
+            val = cell_value(cell, shared_strings)
+            if val:
+                vals.append(val)
+        if vals:
+            rows_out.append("\t".join(vals))
+    return rows_out
+
+def main():
+    raw = sys.stdin.buffer.read()
+    try:
+        with open_zip(raw) as zf:
+            names = set(zf.namelist())
+            shared_strings = load_shared_strings(zf, names)
+            sheets = load_sheet_order(zf, names)
+            if not sheets:
+                # fallback: any worksheets
+                sheets = [("", n) for n in sorted(names) if n.startswith("xl/worksheets/sheet")]
+            lines = []
+            for sheet_name, target in sheets:
+                if sheet_name:
+                    lines.append(f"[{sheet_name}]")
+                rows = []
+                try:
+                    rows = extract_sheet(zf, target, shared_strings)
+                except Exception:
+                    rows = []
+                lines.extend(rows)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    body = "\n".join(line for line in lines if line is not None).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+)
+
+PPTX_TEXT_EXTRACTOR_SOURCE: str = (
+    """\
+import json, sys, re
+import defusedxml.ElementTree as ET
+"""
+    + OOXML_GUARD_SOURCE
+    + r"""
+A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+def slide_number(name):
+    m = re.search(r"slide(\d+)\.xml$", name)
+    return int(m.group(1)) if m else 10**9
+
+def extract_slide(zf, name):
+    root = ET.fromstring(read_member(zf, name))
+    lines = []
+    for para in root.iter(A_NS + "p"):
+        parts = []
+        for node in para.iter():
+            if node.tag == A_NS + "t" and node.text:
+                parts.append(node.text)
+            elif node.tag == A_NS + "br":
+                parts.append("\n")
+        text = "".join(parts).strip()
+        if text:
+            lines.append(text)
+    return lines
+
+def main():
+    raw = sys.stdin.buffer.read()
+    try:
+        with open_zip(raw) as zf:
+            names = [
+                n
+                for n in zf.namelist()
+                if n.startswith("ppt/slides/slide") and n.endswith(".xml")
+            ]
+            names.sort(key=slide_number)
+            lines = []
+            for name in names:
+                n = slide_number(name)
+                lines.append(f"[slide {n}]")
+                try:
+                    slide_lines = extract_slide(zf, name)
+                except Exception:
+                    slide_lines = []
+                lines.extend(slide_lines)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+    body = "\n".join(line for line in lines if line is not None).strip()
+    print(json.dumps({"body": body or None}), flush=True)
+
+main()
+"""
+)
+
 INI_TEXT_EXTRACTOR_SOURCE: str = """\
 import configparser, json, sys
 
@@ -701,6 +1014,9 @@ EXTRACTOR_SOURCE: dict[str, str] = {
     "html_text": HTML_TEXT_EXTRACTOR_SOURCE,
     "toml_text": TOML_TEXT_EXTRACTOR_SOURCE,
     "ini_text": INI_TEXT_EXTRACTOR_SOURCE,
+    "docx_text": DOCX_TEXT_EXTRACTOR_SOURCE,
+    "xlsx_text": XLSX_TEXT_EXTRACTOR_SOURCE,
+    "pptx_text": PPTX_TEXT_EXTRACTOR_SOURCE,
     "infinite_loop": """\
 import sys, json
 # Synthetic infinite-loop extractor – will be killed by timeout.
@@ -754,7 +1070,7 @@ def _resolve_extractor(format_name: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _build_extractor_script(source: str, content: str) -> str:
+def _build_extractor_script(source: str, content: str | bytes) -> str:
     # The source code already reads from stdin and outputs JSON.
     # We just pass the source through; the subprocess will execute it.
     # The source (e.g. PLAINTEXT_EXTRACTOR_SOURCE) already handles stdin.
@@ -768,7 +1084,7 @@ def _build_extractor_script(source: str, content: str) -> str:
 
 def extract_with_sandbox(
     format_name: str,
-    content: str,
+    content: str | bytes,
     *,
     timeout: float = 30.0,
     output_limit: int = 8 * 1024 * 1024,
@@ -777,6 +1093,9 @@ def extract_with_sandbox(
     docker_interpreter: str = DEFAULT_DOCKER_INTERPRETER,
 ) -> SandboxResult:
     """Resolve format → extractor source → run in sandbox.
+
+    ``content`` may be text (str) or raw bytes. Bytes are passed to the
+    extractor child process as stdin bytes unchanged; text is UTF-8 encoded.
 
     Returns a SandboxResult whose .content holds the extractor's raw JSON
     envelope stdout (for example ``{"body": ...}``), or None on failure. The
