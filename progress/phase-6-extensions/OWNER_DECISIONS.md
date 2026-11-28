@@ -3111,6 +3111,18 @@ spent (attempts 3/3, review cycles 2/2).
 詳細は `progress/phase-6-extensions/tasks/T-PH6-132.md` の
 `## ORCHESTRATOR 実測` と `## OWNER DECISION` に書いた。
 
+
+**Answer** (2026-11-28 23:17, オーナー) — **A。`T-PH6-127` に果たされたものとして
+閉じる。** オーナーの言葉は `T-PH6-132：A`。票は `done` にした
+（`tasks/T-PH6-132.md` の 23:17 の節）。**受入条件は 1 文字も変えていない。**
+
+**この見出しは `T-PH6-132` の 2 つ目の停止記録である。** 同じ答えを 1 つ目の
+見出しの下にも書いてある（上の 15:20 の項）。**2026-11-29 00:35 に当番が
+この答えを足した** —— 23:17 に書いたとき、同じ文面の見出しが 2 つあることに
+気付かず**1 つ目の下にだけ**書いたので、`Phase.open_decisions` は
+2 つ目を「未回答」と数え続けていた。2026-11-27 00:20 に `T-PH9-420` で
+踏んだのと同じ誤りである。**見出しは消していない。答えを足して直した。**
+
 ## T-PH6-132 — 21:25 の裁定を取り消す（2026-11-26T21:32:00+09:00 当番）
 
 **Answer** (2026-11-26 21:32, orchestrator): **21:25 に戻した予算を元に戻した**
@@ -3180,3 +3192,105 @@ Office は ZIP + XML なので標準ライブラリと既にある `defusedxml==
 **`T-PH6-114`** は `depends_on` に **`T-PH6-135`** を足した。同じフェーズなので
 `unmet()` が正しく効き、`status` は `waits for T-PH6-135` と出る。
 2026-11-17 の「隔離部屋が完成したら」という条件が、ここで具体的な相手を得た。
+
+## T-PH6-106 — worker wrote outside its workspace (2026-11-29T00:01:24+09:00)
+
+**Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH6-106
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 5/43 stops/dispatches
+appeared:
+ M backend/app/formats.py
+ M backend/app/sandbox.py
+ M backend/app/service.py
+ M tests/test_document_formats.py
+
+
+**Answer** (2026-11-29 00:30, orchestrator): **停止は正しい。ワーカーの逸脱である。
+仕事は 1 本も消さずに退避し、本体チェックアウトだけ戻した。試行は消費していない。**
+
+測ったこと。`T-PH6-106` のワークスペースは `git status` が**1 行も出さず**
+（`FETCH_HEAD..HEAD` も 0 件）、仕事は**全部本体チェックアウトに在った** ——
+**587 行**（`backend/app/formats.py` 36、`backend/app/sandbox.py` 211、
+`backend/app/service.py` 4、`tests/test_document_formats.py` 353）。
+**4 本とも名前としてはこの票の許可パスの中で、置いた木だけが違う。**
+
+**当番は派遣中（23:50:41〜00:01:24）に本体チェックアウトへ 1 行も書いていない。**
+最後のコミットは 23:33（`3b1783f`）で、その後に触ったのは scratchpad の
+判断用ページだけである。だから今回は当番の落ち度ではない。
+
+退避先は `../.jobloop-Locus/escaped/2026-11-29/`（4 本と `*-full.diff` 690 行）。
+`status` は `todo` へ、試行は 0/3 のまま。**手で合流させていない** ——
+レビューできない仕事を入れないのがこの停止の目的である。
+
+**同じ形は 2026-11-26 に 4 件起きており、すべて `opencode` 経路である**
+（`T-PH7-212`、`T-PH9-421`、`T-PH9-422`。うち 2 件はワークスペースが空だった）。
+守りの形は `T-PH9-422` で入ったが、**逸脱そのものはまだ直っていない。**
+
+## T-PH6-134 — worker stopped for a decision (2026-11-29T00:16:24+09:00)
+
+**Question**: `npm --prefix frontend run test:e2e` is not fully green in this workspace (50 passed, 1 failed: `e2e/workspace.spec.ts:1207:1 "ingestion overview separates usable and quarantined uploads at narrow width"` due to login/rotation screen not appearing in that run). The T-PH6-134 code changes are in place (`frontend/src/App.tsx`) and related e2e/unit/lint/typecheck/ruff/secret-scan checks pass; do you 
+
+**Context**
+
+-PH6-134`), with real results:
+  1. `npm --prefix frontend run typecheck` → passed (tsc -b, no errors).
+  2. `npm --prefix frontend run lint` → passed (eslint, no warnings/errors reported).
+  3. `npm --prefix frontend run test -- --run` → passed: Vitest run, 18 test files passed, 150 tests passed (see run summary).
+  4. `python -m ruff check backend tests scripts jobloop` → passed (All checks passed; cache warnings only).
+  5. `python -m ruff format --check backend tests scripts jobloop` → passed (220 files already formatted).
+  6. `python scripts/secret_scan.py frontend/src/App.tsx frontend/e2e/workspace.spec.ts frontend/e2e/appearance.spec.ts` → passed (Offline secret scan: 0 findings).
+  7. `npm --prefix frontend run test:e2e` → completed: 50 passed, 1 failed (4.9m). Failed test: `[chromium] › e2e/workspace.spec.ts:1207:1 › ingestion overview separates usable and quarantined uploads at narrow width` (enter/login flow did not reach expected rotation screen in that run). All a11y specs passed (5/5). Workspace specs: 13 passed + 1 failed out of 14 listed in that file’s run; the T-PH6-134–related workspace checks passed (including “first login, source retrieval…” with citation focus expectations, “citations open the actual page…” with focus on cited region, and “a document opened without a citation keeps the initial focus on close”).
+
+STATUS
+needs-owner-decision: `npm --prefix frontend run test:e2e` is not fully green in this workspace (50 passed, 1 failed: `e2e/workspace.spec.ts:1207:1 "ingestion overview separates usable and quarantined uploads at narrow width"` due to login/rotation screen not appearing in that run). The T-PH6-134 code changes are in place (`frontend/src/App.tsx`) and related e2e/unit/lint/typecheck/ruff/secret-scan checks pass; do you want me to (a) re-run only that failing e2e test (and/or the full e2e suite again) until green, or (b) accept this run as evidence with that single failure documented as environmental/flaky to be handled separately?
+
+
+**Answer** (2026-11-29 00:30, orchestrator): **(a) でも (b) でもない。原因を測ったので、
+直し方を渡す。受入条件 4 は変えない。`status` は `doing` に戻した（試行 0/3 のまま）。**
+
+**(b) は採れない。** 「環境のせい／flaky として別扱いで受け入れる」は、
+受入条件 4（`test:e2e` 全件 PASS）を事後に書き換えることになる。
+**(a) だけでも足りない** —— 緑が出るまで回すのは、原因を知らずに運を待つことである。
+
+**測ったこと（本体チェックアウト、統合枝、2026-11-29 00:20〜00:24）**:
+
+1. **統合枝そのままで `npx playwright test` は `50 passed (3.1m)`。**
+   落ちた `workspace.spec.ts:1161`（君の木では `:1207`）は**通る。**
+   「前から壊れていた」ではない。
+2. **原因はログインの連続回数制限である。** `backend/app/service.py:1850` の
+   `self._limit("peer:" + peer, 20)`、窓は**60 秒・上限 20 回**（同 1808-1817）。
+   e2e のログインは全部 127.0.0.1 から来るので**同じ peer に積まれる。**
+   超えると `fail(429, "試行回数が多いため、1分後に再試行してください")` になり、
+   ログイン画面が先へ進まない —— 君の run が止まったのはそこである。
+3. **君が足した検査は正しい。** 受入条件 2 のための `enter(page, 5)` の `5` は
+   **統合枝で未使用**（枝は 0,1,2,3,4,7,8,9,10,11）。アカウントの取り合いは無い。
+   足りなかったのは番号ではなく、**60 秒窓の 1 回ぶんの余裕**である。
+4. **当番の最初の測り方は間違っていた。** `--repeat-each=3` で 2/3 落ちたので
+   「前から flaky」と読みかけたが、それは**同じアカウントで 2 回目以降は
+   初回ログインでなくなる**という計測方法の artifact だった。全件を 1 回
+   走らせ直して 1 を得た。
+
+**渡した直し方（満たし方であって、条件の変更ではない）**:
+`frontend/e2e/` は君の許可パスの中なので、**ログインの補助関数が 429 を見たら
+待って再試行する**ようにしてよい。**この repository は既にその手当てを持っている**
+—— `frontend/e2e/appearance.spec.ts:90-98` が
+`for (let attempt = 0; attempt < 2; attempt++)` と `hasText: "試行回数が多いため"`
+で、まさにこの 429 を見て再試行している（以前の試行が実測して入れたもの）。
+`workspace.spec.ts` の `enter()` と `a11y.spec.ts` には無い。同じ形を移すこと。
+**表明は 1 つも弱めない**ので受入条件 6 はそのまま効く。待ちは 60 秒より
+短く見積もらないこと。**制限そのもの（20 回／60 秒）は製品の防御であり、
+`frontend/src` 側で緩めてはいけない。**
+
+**受入条件 1・2・3 は君の報告の限りでは満たされている**
+（a11y 5/5、引用箇所へのフォーカス、引用なし経路の新しい検査）。
+残るのは**全件 PASS を 1 回出して件数を報告すること**だけである。
+
+**申し送り**: e2e の一式はこの制限の縁に乗っている（ログインを伴う箇所が
+`appearance` 30・`workspace` 19・`a11y` 5）。**検査を 1 本足すだけで 429 に触りうる**
+ので、次に検査を足す票も同じ場所で止まる。3 本すべてに手当てを広げるのが
+縁から降りる道である。

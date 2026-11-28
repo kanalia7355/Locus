@@ -8,75 +8,75 @@
     :root {
       --bg: #f6f7f9;
       --surface: #ffffff;
-      --surface-subtle: #f0f2f5;
-      --text: #1f242d;
-      --text-muted: #525b6c;
-      --border: #d8dee6;
-      --accent: #2f5d8a;
-      --accent-soft: #e8f0f7;
-      --good-bg: #eef6f0;
-      --good-border: #8ab896;
-      --bad-bg: #fbf1f1;
-      --bad-border: #cf9696;
-      --note-bg: #f8f5eb;
-      --note-border: #cbb985;
-      --shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --surface-alt: #f0f2f5;
+      --text: #1f2937;
+      --text-muted: #4b5563;
+      --border: #d1d5db;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --warn-bg: #fefce8;
+      --warn-border: #fde047;
+      --warn-text: #713f12;
+      --note-bg: #f3f4f6;
+      --note-border: #9ca3af;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        --bg: #14171c;
-        --surface: #1d222a;
-        --surface-subtle: #252b35;
-        --text: #e6eaf0;
-        --text-muted: #a6b0c0;
-        --border: #323a47;
-        --accent: #7aa8d6;
-        --accent-soft: #223042;
-        --good-bg: #1b2a21;
-        --good-border: #487355;
-        --bad-bg: #2e1f21;
-        --bad-border: #854f54;
-        --note-bg: #2b271c;
-        --note-border: #7d6d42;
-        --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+        --bg: #111827;
+        --surface: #1f2937;
+        --surface-alt: #283344;
+        --text: #f3f4f6;
+        --text-muted: #d1d5db;
+        --border: #374151;
+        --accent: #60a5fa;
+        --accent-soft: #1e293b;
+        --accent-border: #3b82f6;
+        --warn-bg: #292514;
+        --warn-border: #854d0e;
+        --warn-text: #fef08a;
+        --note-bg: #26303f;
+        --note-border: #6b7280;
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
       }
     }
 
     :root[data-theme="dark"] {
-      --bg: #14171c;
-      --surface: #1d222a;
-      --surface-subtle: #252b35;
-      --text: #e6eaf0;
-      --text-muted: #a6b0c0;
-      --border: #323a47;
-      --accent: #7aa8d6;
-      --accent-soft: #223042;
-      --good-bg: #1b2a21;
-      --good-border: #487355;
-      --bad-bg: #2e1f21;
-      --bad-border: #854f54;
-      --note-bg: #2b271c;
-      --note-border: #7d6d42;
-      --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+      --bg: #111827;
+      --surface: #1f2937;
+      --surface-alt: #283344;
+      --text: #f3f4f6;
+      --text-muted: #d1d5db;
+      --border: #374151;
+      --accent: #60a5fa;
+      --accent-soft: #1e293b;
+      --accent-border: #3b82f6;
+      --warn-bg: #292514;
+      --warn-border: #854d0e;
+      --warn-text: #fef08a;
+      --note-bg: #26303f;
+      --note-border: #6b7280;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
 
     :root[data-theme="light"] {
       --bg: #f6f7f9;
       --surface: #ffffff;
-      --surface-subtle: #f0f2f5;
-      --text: #1f242d;
-      --text-muted: #525b6c;
-      --border: #d8dee6;
-      --accent: #2f5d8a;
-      --accent-soft: #e8f0f7;
-      --good-bg: #eef6f0;
-      --good-border: #8ab896;
-      --bad-bg: #fbf1f1;
-      --bad-border: #cf9696;
-      --note-bg: #f8f5eb;
-      --note-border: #cbb985;
-      --shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --surface-alt: #f0f2f5;
+      --text: #1f2937;
+      --text-muted: #4b5563;
+      --border: #d1d5db;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --warn-bg: #fefce8;
+      --warn-border: #fde047;
+      --warn-text: #713f12;
+      --note-bg: #f3f4f6;
+      --note-border: #9ca3af;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
 
     * {
@@ -85,16 +85,16 @@
 
     body {
       margin: 0;
-      padding: 24px 16px 56px;
+      padding: 24px 16px 48px;
       background-color: var(--bg);
       color: var(--text);
-      font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
       line-height: 1.75;
       font-size: 16px;
     }
 
     .container {
-      max-width: 880px;
+      max-width: 900px;
       margin: 0 auto;
     }
 
@@ -103,33 +103,33 @@
     }
 
     h1 {
-      margin: 0 0 8px;
       font-size: 1.65rem;
+      margin: 0 0 8px;
       line-height: 1.35;
     }
 
     .lead {
       margin: 0;
       color: var(--text-muted);
-      font-size: 0.96rem;
+      font-size: 0.98rem;
     }
 
     h2 {
-      margin: 36px 0 14px;
       font-size: 1.3rem;
+      margin: 36px 0 16px;
       padding-bottom: 6px;
       border-bottom: 2px solid var(--border);
     }
 
     h3 {
-      margin: 0 0 8px;
       font-size: 1.15rem;
+      margin: 0 0 8px;
       line-height: 1.4;
     }
 
     h4 {
-      margin: 18px 0 6px;
       font-size: 1rem;
+      margin: 18px 0 6px;
       color: var(--accent);
     }
 
@@ -138,7 +138,7 @@
     }
 
     ul, ol {
-      margin: 6px 0 12px;
+      margin: 0 0 12px;
       padding-left: 1.4em;
     }
 
@@ -153,6 +153,16 @@
 
     a:hover {
       text-decoration: underline;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background-color: var(--surface-alt);
+      padding: 2px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      word-break: break-all;
     }
 
     .card {
@@ -174,20 +184,9 @@
     }
 
     .toc-card h2 {
-      margin-top: 0;
+      margin: 0 0 10px;
       font-size: 1.1rem;
       border-bottom: 1px solid var(--border);
-    }
-
-    .toc-group {
-      margin-bottom: 12px;
-    }
-
-    .toc-group-title {
-      font-weight: 700;
-      font-size: 0.95rem;
-      margin-bottom: 4px;
-      color: var(--text-muted);
     }
 
     .meta {
@@ -195,116 +194,91 @@
       flex-wrap: wrap;
       gap: 8px;
       margin-bottom: 14px;
-      font-size: 0.85rem;
+      font-size: 0.86rem;
       color: var(--text-muted);
     }
 
     .badge {
       display: inline-block;
-      background-color: var(--surface-subtle);
-      border: 1px solid var(--border);
-      border-radius: 6px;
       padding: 2px 8px;
+      border-radius: 999px;
+      background-color: var(--surface-alt);
+      border: 1px solid var(--border);
     }
 
-    .summary-box {
+    .badge-decision {
       background-color: var(--accent-soft);
-      border-left: 4px solid var(--accent);
-      padding: 10px 14px;
-      border-radius: 6px;
-      margin-bottom: 14px;
+      border-color: var(--accent-border);
+      color: var(--accent);
+      font-weight: 600;
     }
 
-    .option-grid {
-      display: grid;
-      gap: 12px;
-      margin: 10px 0 14px;
+    .badge-handover {
+      background-color: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+      font-weight: 600;
     }
 
-    .option-card {
+    .option-box {
+      background-color: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px 14px;
-      background-color: var(--surface-subtle);
+      margin-bottom: 10px;
     }
 
     .option-title {
       font-weight: 700;
-      margin-bottom: 8px;
-    }
-
-    .pros-cons {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 10px;
-    }
-
-    .pros {
-      background-color: var(--good-bg);
-      border: 1px solid var(--good-border);
-      border-radius: 6px;
-      padding: 8px 12px;
-    }
-
-    .cons {
-      background-color: var(--bad-bg);
-      border: 1px solid var(--bad-border);
-      border-radius: 6px;
-      padding: 8px 12px;
-    }
-
-    .pros-title, .cons-title {
-      font-weight: 700;
-      font-size: 0.9rem;
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
 
     .opinion-box {
-      background-color: var(--note-bg);
-      border: 1px solid var(--note-border);
+      background-color: var(--accent-soft);
+      border: 1px solid var(--accent-border);
       border-radius: 8px;
       padding: 12px 14px;
-      margin: 10px 0 14px;
+      margin-top: 8px;
+    }
+
+    .note-box {
+      background-color: var(--note-bg);
+      border-left: 4px solid var(--note-border);
+      padding: 10px 14px;
+      border-radius: 4px;
+      margin: 10px 0;
     }
 
     .table-wrap {
       width: 100%;
       overflow-x: auto;
-      margin: 10px 0 14px;
+      margin: 12px 0;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 6px;
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      min-width: 540px;
+      min-width: 560px;
       font-size: 0.92rem;
     }
 
     th, td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
       text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
       vertical-align: top;
     }
 
     th {
-      background-color: var(--surface-subtle);
-      font-weight: 700;
+      background-color: var(--surface-alt);
+      font-weight: 600;
       white-space: nowrap;
     }
 
     tr:last-child td {
       border-bottom: none;
-    }
-
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.9em;
-      background-color: var(--surface-subtle);
-      padding: 1px 5px;
-      border-radius: 4px;
     }
   </style>
 </head>
@@ -312,178 +286,141 @@
   <div class="container">
     <header>
       <h1>オーナーに決めてほしいこと（やさしい説明）</h1>
-      <p class="lead">いま開発が止まっている「決めてほしいこと」3件と、これまでの決定に対して開発側から伝える「申し送り（注意点）」をまとめました。</p>
+      <p class="lead">開発チームで止まっている作業の判断事項と、決定にもとづいて進める際の注意点（申し送り）をまとめました。</p>
     </header>
 
-    <nav class="toc-card" aria-label="目次">
-      <h2>目次</h2>
-      <div class="toc-group">
-        <div class="toc-group-title">決めてほしいこと（3件）</div>
-        <ol>
-          <li><a href="#dec-1">T-PH6-132: 別の作業で直ってしまった仕事をどう閉じるか</a></li>
-          <li><a href="#dec-2">T-PH9-405: 3回試しても変更がなかった作業をどう扱うか</a></li>
-          <li><a href="#dec-3">T-PH9-425: テストファイルの書き換えを許可してよいか</a></li>
-        </ol>
-      </div>
-      <div class="toc-group">
-        <div class="toc-group-title">申し送り（決定どおりに進めるうえでの注意点・9件）</div>
-        <ol>
-          <li><a href="#handoff-1">記録に出てくる言葉の意味（凡例）</a></li>
-          <li><a href="#handoff-2">通行証の有効期限（TTL）が長いことへの対策</a></li>
-          <li><a href="#handoff-3">同じ社内ネットワーク内での安全対策</a></li>
-          <li><a href="#handoff-4">危ないファイルを共有ツールで開くことへの対策</a></li>
-          <li><a href="#handoff-5">同時に動かす枠（スロット）を増やすときの制限</a></li>
-          <li><a href="#handoff-6">二段階認証（MFA）を不要にしたことへの代わりの対策</a></li>
-          <li><a href="#handoff-7">決まったことの作業化と、申し送りの扱い</a></li>
-          <li><a href="#handoff-8">作図のためにプログラムを動かす機能（B）の安全ルール</a></li>
-          <li><a href="#handoff-9">開発ルール文書どうしの食い違いを直す提案</a></li>
-        </ol>
-      </div>
+    <nav class="toc-card" aria-label="全体の目次">
+      <h2>全体の目次</h2>
+      <p><strong>決めてほしいこと（現在ここで開発が止まっています）</strong></p>
+      <ol>
+        <li><a href="#decision-132">T-PH6-132：別の作業で直ってしまったテスト作業をどう終えるか</a></li>
+        <li><a href="#decision-106">T-PH6-106：作業員が決められた場所の外を書き換えてしまった件の確認</a></li>
+        <li><a href="#decision-134">T-PH6-134：全体の画面テストで 1 件だけ失敗した結果をどう扱うか</a></li>
+      </ol>
+      <p><strong>申し送り（オーナーの決定どおりに作るが、残る弱点や注意点）</strong></p>
+      <ol>
+        <li><a href="#handover-rule">申し送りの位置づけと全体の扱い</a></li>
+        <li><a href="#handover-1">1. 通行証の有効期限（TTL）が長いことへの対策</a></li>
+        <li><a href="#handover-2">2. 研究室内ネットワーク（LAN）の安全性と本人確認の簡略化</a></li>
+        <li><a href="#handover-3">3. 危ないファイルを開いたときの被害範囲と隔離の仕組み</a></li>
+        <li><a href="#handover-4">4. 同時に動かせる作業数（スロット数）とコンピュータの性能上限</a></li>
+        <li><a href="#handover-5">5. 二段階認証（MFA）を無しにした場合のパスワード保護</a></li>
+        <li><a href="#handover-6">6. 作図のためにプログラムを自動実行する機能の安全対策</a></li>
+        <li><a href="#handover-7">7. 開発ルール文書同士の食い違いを直す提案</a></li>
+      </ol>
     </nav>
 
     <section aria-labelledby="section-decisions">
       <h2 id="section-decisions">決めてほしいこと</h2>
 
-      <article class="card" id="dec-1">
-        <h3>1. 別の作業で直ってしまった仕事（T-PH6-132）をどう閉じるか</h3>
+      <article class="card" id="decision-132">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">作業番号: T-PH6-132</span>
-          <span class="badge">記録日時: 2026-11-26 15:20 / 15:26</span>
+          <span class="badge badge-decision">要判断</span>
+          <span class="badge">段階：phase-6-extensions</span>
+          <span class="badge">作業番号：T-PH6-132</span>
+          <span class="badge">記録日時：2026-11-26 15:20（追記 15:26）</span>
+        </div>
+        <h3>T-PH6-132：別の作業で直ってしまったテスト作業をどう終えるか</h3>
+
+        <h4>1. ひとことで言うと</h4>
+        <p>この作業が待っていた相手が先に問題を直してしまったため、この作業を「終わったものとして閉じる」か「条件を変えて記録を残す」か「やり直す」かを決めてほしいです。</p>
+
+        <h4>2. いまどうなっているの</h4>
+        <p>この作業は、やり直しの上限（3回中3回）と、チェック担当者（レビュアー）による確認回数の上限（2回中2回）の両方に達して止まっています。</p>
+        <p>大元のプログラム（本体チェックアウト・統合枝）を測ったところ、この作業の修正を 1 行も入れていない状態で、画面を実際に動かして確かめる全体テスト（<code>test:e2e</code>）が 50 件すべて合格し、書き方のルール違反チェック（<code>lint</code>）も問題なく通っています。</p>
+        <p>その理由は、この作業が直そうとしていた 2 本のファイルを、別の作業（<code>T-PH6-127</code>、記録番号 <code>fff6a0a</code>）が先に直してしまっていたためです。そのため、この作業で AI 作業員が「何も変更しなかった（<code>the worker changed nothing</code>）」と答えたのは正しい状態でした。作業場所に残っている 39 行と 14 行の差は、見た目や改行を整える自動ツール（<code>prettier</code>）による折り返しだけで、テストの中身は変わっていません。</p>
+        <p>しかし、この作業を合格にするための条件（受入条件 2）に「直した確認項目（表明）を 1 件ずつ、直す前の失敗内容とセットで報告すること」と書かれているため、何も直していないこの作業では報告を書くことができず、チェック担当者が「修正が必要（<code>CHANGES_REQUIRED</code>）」として止めています。</p>
+        <p>受入条件を書き換えて通す判断は当番の担当者だけではできないため、オーナーの判断が必要です。</p>
+
+        <h4>3. 決めないとどうなるの</h4>
+        <p><code>T-PH6-132</code> の作業が完了にもやり直しにも進めず、止まったままになります。（これ以外にどの作業が待っているかは、元の文には書かれていません。）</p>
+
+        <h4>4. 選べるやり方</h4>
+        <div class="option-box">
+          <div class="option-title">案 A：別の作業（<code>T-PH6-127</code>）で解決済みとして閉じる</div>
+          <ul>
+            <li><strong>よいところ</strong>：すでにテスト 50 件がすべて通っている実態に合っています。</li>
+            <li><strong>よくないところ</strong>：受入条件 2 で求められていた「1 件ずつの報告」は残らないことになります（それ以外の欠点は元の文には書かれていません）。</li>
+          </ul>
+        </div>
+        <div class="option-box">
+          <div class="option-title">案 B：条件 2 を「12 件がどの変更記録（<code>git log</code>）で直ったかを示す」に書き換える</div>
+          <ul>
+            <li><strong>よいところ</strong>：どの変更で直ったのかを後からたどれる記録が残ります（元の文にある <code>T-PH6-104</code> と同じ「移動」のやり方です）。</li>
+            <li><strong>よくないところ</strong>：この作業の成果物が「他人の変更記録の説明だけ」になってしまいます。また、1 行も変更しない作業を作業員に任せる仕組み上、「何も変えなかった」と判定されて試行回数を 1 回分ムダに失うことになります。</li>
+          </ul>
+        </div>
+        <div class="option-box">
+          <div class="option-title">案 C：試行回数と確認回数を元に戻して、作業員にもう一度やらせる</div>
+          <ul>
+            <li><strong>よいところ</strong>：元の文には書かれていません。</li>
+            <li><strong>よくないところ</strong>：これまで 3 回とも同じ結論（「変える必要がない」）に行き着いているため、やり直しても進まない可能性が高いです。</li>
+          </ul>
         </div>
 
-        <h4>ひとことで言うと</h4>
-        <div class="summary-box">
-          別の作業によってすでに直ってしまった「T-PH6-132」という仕事を、完了したとして閉じてよいか、それとも条件を書き換えてやり直すかを決めてほしいです。
-        </div>
-
-        <h4>いまどうなっているの</h4>
-        <p>できばえを確認する担当（レビュアー）が「修正が必要」と判断したまま、やり直しの上限（作業の挑戦 3回中3回、確認のやり直し 2回中2回）に達して止まっています。</p>
-        <p>なぜ止まっているかというと、この仕事が対象にしていた2つの問題は、待っている間に別の作業「<code>T-PH6-127</code>」（今日 02:39 の変更記録 <code>fff6a0a</code>「画面ゲートを e2e 全体に広げ、腐っていた 12 件を直す」）がすでに直してしまったからです。</p>
-        <p>開発側がこの仕事の修正を1行も入れない状態で測ったところ、画面の自動テスト（<code>test:e2e</code>）は50件すべて合格（2.6分）、プログラムの書き方チェック（<code>lint</code>）も問題なく通りました。</p>
-        <p>そのため、作業員が1回目に「何も変更しなかった」と答えたのは正しかったのですが、合格条件2（「直した確認項目を1件ずつ、直す前の失敗内容とあわせて報告する」）だけは、何も直していないので書ける内容がありません。現場の当番が勝手に合格条件を書き換えることはできないため、オーナーの判断が必要です。</p>
-        <p>なお、作業場所に残っている少しの差分（39行と14行）は、自動整形ツール（<code>prettier</code>）による文字の折り返しだけで、プログラムの意味は変わっていません。</p>
-
-        <h4>決めないとどうなるの</h4>
-        <p>この仕事（<code>T-PH6-132</code>）をどう終わらせるかが決まらず、止まったままになります。なお、この決定を待っている別の具体的な作業があるかどうかは、元の文に書かれていないためここは分かりません。</p>
-
-        <h4>選べるやり方</h4>
-        <div class="option-grid">
-          <div class="option-card">
-            <div class="option-title">A: T-PH6-127 によって解決済みとして閉じる</div>
-            <div class="pros-cons">
-              <div class="pros">
-                <div class="pros-title">よいところ</div>
-                <ul>
-                  <li>すでに別の作業で直っている事実と合っており、意味のないやり直しをせずに済みます（開発側がおすすめしています）。</li>
-                </ul>
-              </div>
-              <div class="cons">
-                <div class="cons-title">よくないところ</div>
-                <ul>
-                  <li>元の文には書かれていません（ここは分かりません）。</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <div class="option-card">
-            <div class="option-title">B: 合格条件2を「12件がどの変更記録（git log）で直ったかを示す」に書き換える</div>
-            <div class="pros-cons">
-              <div class="pros">
-                <div class="pros-title">よいところ</div>
-                <ul>
-                  <li>元の文には書かれていません（ここは分かりません）。</li>
-                </ul>
-              </div>
-              <div class="cons">
-                <div class="cons-title">よくないところ</div>
-                <ul>
-                  <li>できあがる成果物が他人の変更記録の説明だけになってしまいます。</li>
-                  <li>変更が0行のまま作業員にやり直させると、「何も変更しなかった」と判定されて挑戦回数を無駄に失います。</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <div class="option-card">
-            <div class="option-title">C: 挑戦回数と確認のやり直し回数を元に戻して、もう一度作業員に任せる</div>
-            <div class="pros-cons">
-              <div class="pros">
-                <div class="pros-title">よいところ</div>
-                <ul>
-                  <li>元の文には書かれていません（ここは分かりません）。</li>
-                </ul>
-              </div>
-              <div class="cons">
-                <div class="cons-title">よくないところ</div>
-                <ul>
-                  <li>これまでの3回とも同じ結論（変更なし）に行き着いているため、やり直しても同じ結果になる見込みです。</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <h4>開発側の意見</h4>
+        <h4>5. 開発側の意見</h4>
         <div class="opinion-box">
-          <p><strong>選択肢 A（T-PH6-127 によって解決済みとして閉じる）</strong>をおすすめします。</p>
-          <p>理由: この仕事が待つべきだった相手（<code>T-PH6-127</code>）がすでに仕事を終えており、今の状態で自動テスト50件と書き方チェックがすべて通っているためです。また、C を選んでも過去3回と同じ結論になってしまうためおすすめしません。</p>
+          <p><strong>案 A をおすすめします。案 C はおすすめしません。</strong></p>
+          <p>理由は、対象のテストはすでに別の作業（<code>T-PH6-127</code>）によって直っており、変更なしでも全 50 件のテストとルールチェックが通っているためです。また、案 C は 3 回とも同じ結果になっているため意味がありません。</p>
         </div>
 
-        <h4>決める前に知っておくこと</h4>
+        <h4>6. 決める前に知っておくこと</h4>
         <ul>
-          <li>合格条件2は受け入れの条件そのものなので、詰まりを外すために現場の当番が勝手に条件を書き換えることはできません。</li>
-          <li>詳しい実測結果や記録は、作業記録ファイル（<code>progress/phase-6-extensions/tasks/T-PH6-132.md</code> の「ORCHESTRATOR 実測」と「OWNER DECISION」）に書かれています。</li>
+          <li>受入条件 2 は「受入条件」であるため、当番が特例ルール（元の文では <code>E3</code> と書かれていますが、詳しい意味は書かれていません）を使って勝手に飛ばすことはできません。</li>
+          <li>詳しい実測の記録は、プロジェクト内のファイル（<code>progress/phase-6-extensions/tasks/T-PH6-132.md</code> の <code>## ORCHESTRATOR 実測</code> と <code>## OWNER DECISION</code>）に書かれています。</li>
         </ul>
       </article>
 
-      <article class="card" id="dec-2">
-        <h3>2. 3回試しても変更がなかった作業（T-PH9-405）をどう扱うか</h3>
+      <article class="card" id="decision-106">
         <div class="meta">
-          <span class="badge">段階: phase-9-loop-health</span>
-          <span class="badge">作業番号: T-PH9-405</span>
-          <span class="badge">記録日時: 2026-11-26 22:28</span>
+          <span class="badge badge-decision">要判断</span>
+          <span class="badge">段階：phase-6-extensions</span>
+          <span class="badge">作業番号：T-PH6-106</span>
+          <span class="badge">記録日時：2026-11-29 00:01</span>
         </div>
+        <h3>T-PH6-106：作業員が決められた場所の外を書き換えてしまった件の確認</h3>
 
-        <h4>ひとことで言うと</h4>
-        <div class="summary-box">
-          3回挑戦しても合格条件を満たせず「作業員は何も変更しなかった」と報告された「T-PH9-405」という仕事を、どう扱うか決めてほしいです。
-        </div>
+        <h4>1. ひとことで言うと</h4>
+        <p>作業員が作業中に「プログラム全体の大元の置き場所（本体チェックアウト）」を書き換えてしまったため、この作業をやり直す前に大元の場所を調べて元に戻してよいか、状況を確認してほしいです。</p>
 
-        <h4>いまどうなっているの</h4>
-        <p>作業の挑戦回数（3回）の上限に達しましたが、合格条件を満たせていません。記録には「作業員は何も変更しなかった（the worker changed nothing）」とだけ残っています。なぜ変更しなかったのか、具体的な仕事の中身が何だったのかは元の文に書かれていないためここは分かりません。</p>
-
-        <h4>決めないとどうなるの</h4>
-        <p>この決定を待っている具体的な作業や影響は、元の文に書かれていないためここは分かりません。</p>
-
-        <h4>選べるやり方</h4>
-        <p>選択肢は示されていません。</p>
-
-        <h4>決める前に知っておくこと</h4>
+        <h4>2. いまどうなっているの</h4>
+        <p>作業員（使用モデル：<code>opencode/iceman-free</code>、作業場所：<code>T-PH6-106</code>）が動いている間に、大元の置き場所にある次の 4 つのファイルが書き換わってしまいました。</p>
         <ul>
-          <li>挑戦回数の上限（3回）に達しているため、自動では進められず、人の判断が必要です。</li>
-          <li>詳しい背景や前提条件は元の文に書かれていないためここは分かりません。</li>
+          <li><code>backend/app/formats.py</code></li>
+          <li><code>backend/app/sandbox.py</code></li>
+          <li><code>backend/app/service.py</code></li>
+          <li><code>tests/test_document_formats.py</code></li>
+        </ul>
+        <p>大元の置き場所が変わってしまったため、この作業の結果が正しいかどうかを確認（レビュー）できない状態になり、止まっています。</p>
+
+        <h4>3. 決めないとどうなるの</h4>
+        <p><code>T-PH6-106</code> の作業結果を確認できず、やり直しもできません。（これ以外にどの作業が待っているかは、元の文には書かれていません。）</p>
+
+        <h4>4. 選べるやり方</h4>
+        <p>選択肢は示されていません。（元の文には「やり直す前に、大元の置き場所を調べて元に戻すこと」とだけ書かれています。）</p>
+
+        <h4>6. 決める前に知っておくこと</h4>
+        <ul>
+          <li>今回の作業員（<code>opencode/iceman-free</code>）は、これまで 43 回の派遣のうち 5 回、範囲外への書き込みなどで停止しています（<code>5/43 stops/dispatches</code>）。</li>
+          <li>進行管理の目印（<code>.jobloop/orchestrator-busy</code>）は「なし（<code>False</code>）」の状態でした。</li>
         </ul>
       </article>
 
-      <article class="card" id="dec-3">
-        <h3>3. テストファイル（tests/test_jobloop.py）の書き換えを許可してよいか</h3>
+      <article class="card" id="decision-134">
         <div class="meta">
-          <span class="badge">段階: phase-9-loop-health</span>
-          <span class="badge">作業番号: T-PH9-425</span>
-          <span class="badge">記録日時: 2026-11-27 03:53</span>
+          <span class="badge badge-decision">要判断</span>
+          <span class="badge">段階：phase-6-extensions</span>
+          <span class="badge">作業番号：T-PH6-134</span>
+          <span class="badge">記録日時：2026-11-29 00:16</span>
         </div>
+        <h3>T-PH6-134：全体の画面テストで 1 件だけ失敗した結果をどう扱うか</h3>
 
-        <h4>ひとことで言うと</h4>
-        <div class="summary-box">
-          使えなくなった AI モデル名を候補から外したことで古いテスト1件が失敗するようになったため、そのテストファイルを「変更してよい場所」に追加して書き換えてよいか決めてほしいです。
-        </div>
+        <h4>1. ひとことで言うと</h4>
+        <p>今回直した部分のテストはすべて合格したものの、全体の画面テストで関係のない別の 1 件が失敗したため、全部合格になるまでやり直すか、この 1 件は別枠の課題として記録して今回を完了とするかを決めてほしいです。</p>
 
-        <h4>いまどうなっているの</h4>
-        <p>無料または手元で動く AI モデルの優先リスト（<code>PREFERRED</code>）から <code>opencode/glm-5.3-flash-free</code> という名前を外す作業を行いました。</p>
-        <p>ところが、もともとあったテストファイル（<code>tests/test_jobloop.py</code> の181行目）が「1番目に選ばれるモデルは <code>opencode/glm-5.3-flash-free</code> であるはずだ」とチェックしているため、そのテスト1件だけが失敗しています。</p>
-        <p>このテストファイルは今回の作業で「変更してよい場所（<code>allowed_paths</code>）」に含まれていないため、作業員が勝手に直すことができず止まっています。</p>
+        <h4>2. いまどうなっているの</h4>
+        <p><code>T-PH6-134</code> のプログラム修正（<code>frontend/src/App.tsx</code>）はすでに終わっており、基本的な自動チェックや、この作業に直接関係するテストはすべて合格しています。しかし、全体の画面テスト（<code>test:e2e</code>）で 50 件が合格した一方、1 件だけ失敗しました。</p>
+        <p>失敗したのは、画面の幅が狭いときのアップロード一覧表示を確かめるテスト（<code>e2e/workspace.spec.ts:1207:1</code>）で、その回の実行中に「ログインやパスワード変更の画面」までうまく進まなかったことが原因です。</p>
 
         <div class="table-wrap">
           <table>
@@ -491,159 +428,178 @@
               <tr>
                 <th>実施したチェック</th>
                 <th>結果</th>
-                <th>くわしい内容</th>
+                <th>内容の補足</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>書き方・体裁のチェック（<code>ruff</code>）</td>
-                <td>合格（exit 0）</td>
-                <td>すべてのファイル（219件）で問題なし</td>
+                <td>画面側の型の整合性チェック（<code>typecheck</code>）</td>
+                <td>合格</td>
+                <td>エラーなし</td>
               </tr>
               <tr>
-                <td>秘密情報の混入チェック（<code>secret_scan.py</code>）</td>
-                <td>合格（exit 0）</td>
-                <td>問題（発見）なし（0件）</td>
+                <td>画面側の書き方ルールチェック（<code>lint</code>）</td>
+                <td>合格</td>
+                <td>警告・エラーなし</td>
               </tr>
               <tr>
-                <td>自動テスト（<code>pytest</code>）</td>
-                <td>1件失敗、111件合格</td>
-                <td><code>tests/test_jobloop.py</code> の181行目だけが失敗</td>
+                <td>画面側の部品テスト（Vitest）</td>
+                <td>合格</td>
+                <td>18 ファイル・150 件すべて合格</td>
+              </tr>
+              <tr>
+                <td>裏側（Python）のルールチェック（<code>ruff check</code>）</td>
+                <td>合格</td>
+                <td>キャッシュの警告のみで全項目合格</td>
+              </tr>
+              <tr>
+                <td>裏側（Python）の見た目チェック（<code>ruff format</code>）</td>
+                <td>合格</td>
+                <td>220 ファイルすべて整っている</td>
+              </tr>
+              <tr>
+                <td>秘密情報（パスワード等）の混入チェック（<code>secret_scan.py</code>）</td>
+                <td>合格</td>
+                <td>対象 3 ファイルで問題 0 件</td>
+              </tr>
+              <tr>
+                <td>全体の画面テスト（<code>test:e2e</code>）</td>
+                <td>50 件合格・1 件失敗</td>
+                <td>所要 4.9 分。使いやすさテスト（a11y）は 5/5 合格。作業画面テストは 14 件中 13 件合格・1 件失敗。<code>T-PH6-134</code> に関係する項目はすべて合格</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h4>決めないとどうなるの</h4>
-        <p>テストファイル <code>tests/test_jobloop.py</code> で1件のテストが失敗したまま残ります。このほかにどの作業が待っているかは、元の文に書かれていないためここは分かりません。</p>
+        <h4>3. 決めないとどうなるの</h4>
+        <p><code>T-PH6-134</code> の作業を完了としてよいか決まらず、止まっています。（これ以外にどの作業が待っているかは、元の文には書かれていません。）</p>
 
-        <h4>選べるやり方</h4>
-        <p>選択肢は示されていません。元の文では「<code>tests/test_jobloop.py</code> を変更してよい場所（<code>allowed_paths</code>）に追加して、チェックするモデル名を <code>opencode/deepseek-v4.1-flash-free</code>（または残っている他の優先モデル）に書き換えてよいか」という確認だけが書かれています。</p>
+        <h4>4. 選べるやり方</h4>
+        <div class="option-box">
+          <div class="option-title">案 (a)：失敗したテスト（または全体テスト）を、すべて合格になるまでやり直す</div>
+          <ul>
+            <li><strong>よいところ</strong>：テストが 100 パーセント緑（すべて合格）になった状態で終えられます。</li>
+            <li><strong>よくないところ</strong>：元の文には特に書かれていません（一時的な揺らぎが起きると再実行に時間がかかる可能性があります）。</li>
+          </ul>
+        </div>
+        <div class="option-box">
+          <div class="option-title">案 (b)：この 1 件の失敗は「実行環境やタイミングによる一時的な揺らぎ」として別に扱う記録を残し、今回の結果を合格の証拠として受け入れる</div>
+          <ul>
+            <li><strong>よいところ</strong>：<code>T-PH6-134</code> に関係するテストや他のすべてのチェックはすでに合格しているため、作業を前へ進められます。</li>
+            <li><strong>よくないところ</strong>：失敗した 1 件を別の機会に確認・対応する課題として残すことになります。</li>
+          </ul>
+        </div>
 
-        <h4>決める前に知っておくこと</h4>
+        <h4>6. 決める前に知っておくこと</h4>
         <ul>
-          <li>今回新しく追加したテストファイル（<code>tests/test_jobloop_roster_preferred.py</code>）や、書き方チェック・秘密情報チェックはすべて合格しています。</li>
-          <li>失敗しているのは、もともとあったテストファイル（<code>tests/test_jobloop.py</code>）の181行目の1件だけです。</li>
+          <li>今回修正した <code>T-PH6-134</code> に関わる確認項目（初回ログイン、出典の取得と引用箇所へのフォーカス移動、引用を開いたときのページ表示など）はすべて合格しています。</li>
+          <li>失敗した 1 件は、ログインからパスワード変更画面へ進む途中で止まったものです。</li>
         </ul>
       </article>
     </section>
 
-    <section aria-labelledby="section-handoffs">
-      <h2 id="section-handoffs">申し送り（決定どおりに進めるうえでの注意点）</h2>
-      <p class="lead">ここからは決めてもらうものではなく、「オーナーの決定どおりに作るが、その代わりこういう弱点や注意点が残るので、開発側でこうした対策をとる」という報告です。</p>
+    <section aria-labelledby="section-handover">
+      <h2 id="section-handover">申し送り（決定への注意）</h2>
 
-      <article class="card" id="handoff-1">
-        <h3>1. 記録に出てくる言葉の意味（凡例）</h3>
+      <article class="card" id="handover-rule">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 凡例</span>
+          <span class="badge badge-handover">共通ルール</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>元の記録では、次の4つの印で役割を分けています。</p>
+        <h3>申し送りの位置づけと全体の扱い</h3>
+        <p>ここからの項目は、オーナーに新しく決めてもらうものではありません。「オーナーの決定どおりに開発を進めますが、その代わりにこういう弱点や注意点が残るため、開発側で次の補い（カバー）を入れます」という報告です。</p>
         <ul>
-          <li><strong>【回答】</strong>: オーナーが答えた言葉そのまま</li>
-          <li><strong>【解釈】</strong>: 開発チームが従うルール</li>
-          <li><strong>【解禁】</strong>: この決定によって進められるようになる要件の番号</li>
-          <li><strong>【申し送り】</strong>: 開発側がそのままでは気になっている点、または確認してほしい点</li>
+          <li>ここで決まった項目だけを実際の作業（<code>PROGRESS.md</code> のジョブ）にします。決まっていない項目は作業にしません。</li>
+          <li>申し送りはオーナーの決定をくつがえすものではありません。安全や運用のために開発側が付け足す工夫を伝えているだけなので、「それは要らない」と指示されれば外します。</li>
+          <li>元の記録での記号の意味：<code>【回答】</code>＝オーナーの言葉そのまま、<code>【解釈】</code>＝開発が従うルール、<code>【解禁】</code>＝着手できるようになる要件番号、<code>【申し送り】</code>＝開発側が同意していない点や確認したい点。</li>
         </ul>
       </article>
 
-      <article class="card" id="handoff-2">
-        <h3>2. 通行証の有効期限（TTL）が長いことへの対策</h3>
+      <article class="card" id="handover-1">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>通行証の有効期限（TTL：使える時間）が長いほど、万が一その通行証が外に漏れたときに「他人に使われてしまう時間」も長くなります。</p>
-        <p>そこで開発側では、通行証をあとから無効にする仕組み（取消：<code>revoke</code>）と「いつ・誰が使ったか」の利用履歴の記録を必ず入れる方針で進めます。なお、有効期限を短くしたいという指示があれば、いつでも設定で変えられます。</p>
+        <h3>1. 通行証の有効期限（TTL）が長いことへの対策</h3>
+        <p><strong>残る弱点</strong>：ログイン後などに使う通行証の有効期限（<code>TTL</code>）が長いほど、万が一その通行証が外に漏れたときに「他人に使われてしまう時間」も長くなります。</p>
+        <p><strong>開発側の対策</strong>：途中で通行証を無効にする仕組み（取消 / <code>revoke</code>）と、いつ誰が使ったかの利用履歴の記録を必ず入れることで弱点を補います。もし「やはり有効期限を短くしたい」と指示があれば、設定でいつでも変えられます。</p>
       </article>
 
-      <article class="card" id="handoff-3">
-        <h3>3. 同じ社内ネットワーク（LAN）内での安全対策</h3>
+      <article class="card" id="handover-2">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>「同じ社内ネットワーク（LAN）の中だから攻撃は起きない」という前提には、開発側としては同意していません。LAN の中でも、乗っ取られたパソコンや持ち込み端末、同じ LAN 内の別部署からアクセスされる可能性はあります。</p>
-        <p>ただし、対策にどれだけ費用や手間をかけるかはオーナーの判断であるため、大がかりな確認手続き（重い相互認証）は入れずに進めます。その代わり、ほとんど費用がかからず効果がある次の2つだけを入れます。</p>
+        <h3>2. 研究室内ネットワーク（LAN）の安全性と本人確認の簡略化</h3>
+        <p><strong>残る弱点</strong>：「研究室内ネットワーク（LAN）の中だから攻撃は起きない」という考え方には、開発側としては安全上同意していません。LAN の中であっても、ウイルスに乗っ取られた端末、外から持ち込まれた端末、同じ LAN 内の別部署からのアクセスは起こりえます。</p>
+        <p><strong>開発側の対策</strong>：ただし、どこまで費用や手間をかけるかはオーナーの判断領域なので、お互いを厳しく確認し合う重い仕組み（相互認証）は入れずに進めます。その代わり、費用がほぼゼロで効果がある次の 2 つだけは入れます。</p>
         <ol>
-          <li>作業を実行する機械（Runner）を登録するときの、1回限りの合言葉</li>
-          <li>利用権（<code>lease</code>）の利用記録（誰のどの利用権が、いつ、どの実行機械で使われたか）</li>
+          <li>作業を実行する端末（<code>Runner</code>）を登録するときに、一度きりの合言葉を使うこと。</li>
+          <li>作業の貸し出し記録（<code>lease</code>：誰のどの権利が、いつ、どの Runner で使われたか）を残すこと。</li>
         </ol>
-        <p>この2つは、将来さらに本人確認を厳しくしたくなったときの土台にもなります。</p>
+        <p>これらを入れておくと、あとから本人確認を強くしたくなったときの土台にもなります。</p>
       </article>
 
-      <article class="card" id="handoff-4">
-        <h3>4. 危ないファイルを共有ツールで開くことへの対策</h3>
+      <article class="card" id="handover-3">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>「危ないデータを入れるのは本人のせい」という考え方が成り立つのは、被害が本人だけに閉じる場合だけです。Locus はみんなで使う共有ツールなので、悪意のあるファイルが開かれた瞬間に、サーバー側（つまり全員の資料）へ被害が広がる恐れがあります。</p>
-        <p>そのため、隔離された安全な箱（サンドボックス）の中で処理する仕組みを取り入れ、その安全策があることを前提にして「いろいろなファイルを広く受け入れる」方針を実装します。</p>
+        <h3>3. 危ないファイルを開いたときの被害範囲と隔離の仕組み</h3>
+        <p><strong>残る弱点</strong>：「危ないデータを入れるのは入れた本人の責任」という考え方は、被害が本人だけに収まるときにしか成り立ちません。Locus はみんなで使う共有ツールなので、悪意のあるファイルが開かれた瞬間に、被害がサーバー側（つまり全員の資料）へ広がるおそれがあります。</p>
+        <p><strong>開発側の対策</strong>：いろいろな種類のファイルを「広く受け入れる」方針で作りますが、その差を埋めるために「サンドボックス（危ない動きをしても外に被害が出ないように隔離する安全な箱）」を採用して進めます。</p>
       </article>
 
-      <article class="card" id="handoff-5">
-        <h3>5. 同時に動かす枠（スロット）を増やすときの制限</h3>
+      <article class="card" id="handover-4">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>同時に動かせる枠（スロット）を増やすと、それに比例してメモリや画像処理装置（GPU）の消費量が増えます。実際に動かせる上限の数（N）は、設置する実機（パソコンやサーバー）の性能によって決まります。</p>
-        <p>そのため、上限 N は設定値のままにしておき、起動するときに実機の性能を測って、もし無理な数になっていたら警告を出すようにします。</p>
+        <h3>4. 同時に動かせる作業数（スロット数）とコンピュータの性能上限</h3>
+        <p><strong>残る弱点</strong>：同時に動かせる作業の枠（スロット数 <code>N</code>）を増やすと、それに比例してメモリや画像計算装置（<code>GPU</code>）の消費が増えます。実際にシステムを置くコンピュータの性能によって限界が決まります。</p>
+        <p><strong>開発側の対策</strong>：<code>N</code> は設定で変えられる値のままにし、システムを起動するときに実際のコンピュータ性能を測って、上限を超えていたら警告を出すようにします。</p>
       </article>
 
-      <article class="card" id="handoff-6">
-        <h3>6. 二段階認証（MFA）を「不要」にしたことへの代わりの対策</h3>
+      <article class="card" id="handover-5">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>二段階認証（MFA：パスワードに加えて別の確認をする仕組み）は、2026-11-09 の記録では「本番では必須」とされていましたが、2026-11-16 のオーナー判断で「不要」に変わりました。これにあわせて、該当する要件（<code>IAM-005</code>）は「実装しない」扱いに改めます。</p>
-        <p>ただし、ID とパスワードだけになると、パスワードが漏れたときにすべての資料を見られてしまう弱点が残ります。そこで、代わりに次の4つを初期設定（既定）にします。</p>
+        <h3>5. 二段階認証（MFA）を無しにした場合のパスワード保護</h3>
+        <p><strong>変更の経緯と残る弱点</strong>：パスワードに加えてスマホなどで確認する二段階認証（<code>MFA</code>）は、2026-11-09 の記録では「本番で必須」と整理されていましたが、今回のオーナー回答で「不要」に変わりました。そのため、関連する要件（<code>IAM-005</code>）の扱いを「実装しない（オーナー判断 2026-11-16）」へ改めます。ID とパスワードだけの場合、パスワードが 1 つ漏れると、そのまま全員の資料が見られてしまう弱点が残ります。</p>
+        <p><strong>開発側の対策</strong>：代わりに、次の 4 つを標準で入れることにします。</p>
         <ul>
-          <li>パスワードに最低限の強さを求める</li>
-          <li>ログインに何度も失敗したら一時的にロックする</li>
-          <li>新しく発行したときや、管理者がリセットした後の初回ログインでは必ずパスワードを変えさせる（<code>must_rotate</code>。定期的な変更を強制するものではありません）</li>
-          <li>ログイン履歴を管理者が見られるようにする</li>
+          <li>パスワードの最低限の強さ（文字数や複雑さ）の制限</li>
+          <li>ログインを一定回数失敗したときの一時ロック</li>
+          <li>管理者が発行・リセットした後の初回ログイン時に、必ずパスワードを変更させる仕組み（<code>must_rotate</code>。定期的な変更を強制するものではありません）</li>
+          <li>いつ誰がログインしたかの履歴を管理者が見られる機能</li>
         </ul>
       </article>
 
-      <article class="card" id="handoff-7">
-        <h3>7. 決まったことの作業化と、申し送りの扱い</h3>
+      <article class="card" id="handover-6">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
+        <h3>6. 作図のためにプログラムを自動実行する機能の安全対策</h3>
+        <p><strong>残る弱点</strong>：選択肢 B の「プログラムの命令を実行して図を作る機能（コード実行）」は、ただファイルを読み取るだけの「ファイル解析」よりも危険度が高い境界になります。ファイル解析が「外部から来たデータを読む」だけなのに対し、作図は「AI モデルが書いた命令そのものを動かす」ためです。</p>
+        <p><strong>開発側の対策</strong>：別の作業（<code>T-PH6-104</code>）で作った安全の壁をそのまま使い回すのではなく、作図用として次の条件を追加し、作業 <code>T-PH6-114</code> の合格条件（受入条件）に組み込みます。</p>
         <ul>
-          <li>ここで決まった項目だけを、進行表（<code>PROGRESS.md</code>）の作業に変換します。決まっていない項目は作業にしません。</li>
-          <li>【申し送り】はオーナーの決定をひっくり返すものではありません。決定どおりに作るために開発側が追加する補いの対策をはっきり書いているだけで、不要と指示されれば外します。</li>
+          <li>動かすのは AI が作ったコードだけにして、利用者の元の資料は「見るだけ（読み取り専用）」で渡す</li>
+          <li>外に出せる結果は「画像 1 枚」と「文字の結果（標準出力）」だけに限る</li>
+          <li>外部との通信（ネットワーク）は遮断する</li>
+          <li>動かせる時間とメモリの上限は、作図専用の別枠にする</li>
         </ul>
       </article>
 
-      <article class="card" id="handoff-8">
-        <h3>8. 作図のためにプログラムを動かす機能（B）の安全ルール</h3>
+      <article class="card" id="handover-7">
         <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
+          <span class="badge badge-handover">申し送り</span>
+          <span class="badge">段階：phase-6-extensions</span>
         </div>
-        <p>選択肢 B（プログラムを実行して図を作る機能）は、ファイルを読み取るだけの「ファイル解析」よりも危険な一歩踏み込んだ仕組みになります。ファイル解析は「誰かが選んだデータを読む」だけですが、作図は「AI モデルが書いた命令を実際に動かす」ためです。</p>
-        <p>そのため、<code>T-PH6-104</code> で決めた安全ルールをそのまま使い回すのではなく、作図用（<code>T-PH6-114</code> の合格条件）として次の4つを追加する前提で進めます。</p>
-        <ul>
-          <li>実行するのは AI が作ったコードだけにし、利用者の元の資料は「見るだけ（読み取り専用）」で渡す</li>
-          <li>結果として出せるのは、画像1枚と文字の出力（標準出力）だけに限る</li>
-          <li>インターネットなどの通信（ネットワーク）は遮断する</li>
-          <li>動かせる時間とメモリの量を、作図専用に別枠で制限する</li>
-        </ul>
-      </article>
-
-      <article class="card" id="handoff-9">
-        <h3>9. 開発ルール文書どうしの食い違いを直す提案</h3>
-        <div class="meta">
-          <span class="badge">段階: phase-6-extensions</span>
-          <span class="badge">種別: 申し送り</span>
-        </div>
-        <p>開発ルールを書いた文書（<code>CLAUDE.md</code> と <code>AGENTS.md</code>）には現在、「複数の担当（サブエージェント）を同時に動かして開発しない」とはっきり書かれており、今回の指示と食い違っています。</p>
-        <p>ルールの文面を変えるにはオーナーの承認が必要なため、ここでは「実態に合わせて両方のファイルを更新する」という提案だけにとどめます。食い違いをそのままにすると、次に別の担当者が読んだときにどちらが正しいか分からなくなるためです。</p>
+        <h3>7. 開発ルール文書同士の食い違いを直す提案</h3>
+        <p><strong>問題点</strong>：開発ルールを書いた文書（<code>CLAUDE.md</code> と <code>AGENTS.md</code>）には、現在「複数の AI 作業員を同時に動かして開発するやり方（サブエージェント駆動開発・並列エージェント起動）は行わない」と書かれており、今回の指示と食い違っています。</p>
+        <p><strong>開発側の提案</strong>：このまま食い違いを放置すると、次に別の担当者が読んだときに「どちらが正しいのか」が分からなくなります。実態に合わせて両方のファイルを書き換えることを提案します（開発ルール文書の変更にはオーナーの承認が必要なため、ここでは提案にとどめています）。</p>
       </article>
     </section>
   </div>
