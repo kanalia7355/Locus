@@ -3454,3 +3454,17 @@ needs-owner-decision: T-PH6-137 cannot be fully satisfied within allowed_paths b
 `Implementation Details` 2 に「1 形式 10 MiB」が残っていたため、
 ワーカーは本文に従って正しく止まった。そこで**本文の該当段落を書き換えた**
 （受入条件は 1 文字も変えていない）。`status` を `todo` に戻し、試行 1/3・審査 1/2 のまま。
+
+## T-PH6-143 — worker wrote outside its workspace (2026-11-29T08:29:19+09:00)
+
+**Question**: The main checkout changed while the job ran, so the session was stopped, the escaped files were evacuated, and the checkout was restored. Inspect the evacuated copy and restore the checkout before the job is retried.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH6-143
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 10/60 stops/dispatches
+evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH6-143
+appeared:
+ M tests/test_sandbox_boundary.py
