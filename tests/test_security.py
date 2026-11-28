@@ -1,6 +1,7 @@
 import socket
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from app.scanner import CLEAN, ScanResult
@@ -274,6 +275,30 @@ def test_reject_cloud_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALLOW_CLOUD_EGRESS", "true")
     with pytest.raises(RuntimeError, match="Cloud"):
         create_app()
+
+
+def test_outbound_destination_allowlist_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, service: Service
+) -> None:
+    from app.deployment import is_outbound_allowed, load_deployment_config
+    from app.main import create_app
+    from test_production_startup import apply_env, base_native_env
+
+    # Default posture: no destination is enumerated, so no egress may happen.
+    apply_env(monkeypatch, base_native_env(tmp_path))
+    config = load_deployment_config()
+    assert config.allowed_outbound_hosts == ()
+    assert not is_outbound_allowed("synthetic-egress.example", config)
+
+    # Explicit enumeration: only the listed destination may be contacted.
+    env = base_native_env(tmp_path)
+    env["ALLOW_CLOUD_EGRESS"] = "synthetic-egress.example"
+    apply_env(monkeypatch, env)
+    config = load_deployment_config()
+    assert config.allowed_outbound_hosts == ("synthetic-egress.example",)
+    assert is_outbound_allowed("synthetic-egress.example", config)
+    assert not is_outbound_allowed("unlisted-egress.example", config)
+    create_app(service=service, start_worker=False)
 
 
 def test_logout_cookie_attributes_in_production(

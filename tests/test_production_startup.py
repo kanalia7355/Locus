@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from app.deployment import (
     check_production_configuration,
+    is_outbound_allowed,
     load_deployment_config,
     validate_deployment,
 )
@@ -489,6 +490,58 @@ def test_cloud_egress_and_local_only_still_rejected_with_complete_production_con
     with pytest.raises(RuntimeError, match=expected_match):
         create_app()
     with pytest.raises(RuntimeError, match=expected_match):
+        check_production_configuration()
+
+
+# -[ acceptance criteria 2-5: outbound destination allowlist ]-----------------
+
+
+def test_cloud_egress_defaults_to_deny_all_destinations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_env(monkeypatch, base_native_env(tmp_path))
+    config = load_deployment_config()
+    assert config.allowed_outbound_hosts == ()
+    assert not is_outbound_allowed("synthetic-egress.example", config)
+
+
+def test_cloud_egress_allowlist_permits_listed_destination_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, service: Service
+) -> None:
+    env = base_native_env(tmp_path)
+    env["ALLOW_CLOUD_EGRESS"] = "synthetic-egress.example"
+    apply_env(monkeypatch, env)
+    config = load_deployment_config()
+    assert config.allowed_outbound_hosts == ("synthetic-egress.example",)
+    assert is_outbound_allowed("synthetic-egress.example", config)
+    assert not is_outbound_allowed("unlisted-egress.example", config)
+    create_app(service=service, start_worker=False)
+
+
+def test_cloud_egress_allowlist_accepts_multiple_destinations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, service: Service
+) -> None:
+    env = base_native_env(tmp_path)
+    env["ALLOW_CLOUD_EGRESS"] = "synthetic-egress.example,10.20.30.40"
+    apply_env(monkeypatch, env)
+    config = load_deployment_config()
+    assert config.allowed_outbound_hosts == ("synthetic-egress.example", "10.20.30.40")
+    assert is_outbound_allowed("synthetic-egress.example", config)
+    assert is_outbound_allowed("10.20.30.40", config)
+    assert not is_outbound_allowed("unlisted-egress.example", config)
+    create_app(service=service, start_worker=False)
+
+
+def test_cloud_egress_allowlist_rejects_wildcard_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = base_native_env(tmp_path)
+    env["ALLOW_CLOUD_EGRESS"] = "*.googleapis.com"
+    apply_env(monkeypatch, env)
+
+    with pytest.raises(RuntimeError, match="ALLOW_CLOUD_EGRESS"):
+        create_app()
+    with pytest.raises(RuntimeError, match="ALLOW_CLOUD_EGRESS"):
         check_production_configuration()
 
 
