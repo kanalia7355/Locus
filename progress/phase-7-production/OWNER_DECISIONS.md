@@ -1508,3 +1508,25 @@ appeared:
 この票で逸脱したのと同じモデルである。よって止めずに `todo` へ戻した。
 試行 0/3 のまま、受入条件は変えていない。
 空回りの歯止めは `T-PH9-429` として別に起票した（4 回連続で止める。3 回では止めない）。
+
+## T-PH7-206 — worker stopped for a decision (2026-11-29T13:06:44+09:00)
+
+**Question**: Secret scan (scripts/secret_scan.py) reports 1 potential secret in tests/test_connector_oauth.py (line ~21, around constructed synthetic token helper) for changed files; tests and ruff checks pass locally. The job states synthetic tokens sk-synthetic-0N-not-a-real-key must be used. Should I (a) adjust test_connector_oauth.py to satisfy detect-secrets while preserving the same behavioral tests (e.g
+
+**Context**
+
+\workspaces\T-PH7-206" && python -m pytest tests/test_credential_store.py -q
+     - Result: 1 passed in 0.12s
+  2. cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH7-206" && python -m pytest tests/test_connector_oauth.py -q
+     - Result: 3 passed in 0.09s
+  3. cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH7-206" && python -m pytest tests/test_credential_store.py tests/test_connector_oauth.py tests/test_security.py tests/test_api.py -q
+     - Result: 45 passed in 42.10s
+  4. cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH7-206" && python -m ruff check backend/app/credentials.py backend/app/connectors/oauth.py backend/app/main.py tests/test_credential_store.py tests/test_connector_oauth.py
+     - Result: All checks passed! (after fixes/formatting)
+  5. cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH7-206" && python -m ruff format --check backend tests scripts jobloop
+     - Result: 226 files already formatted (after formatting test_credential_store.py)
+  6. cd "C:\Users\hirot\.jobloop-Locus\workspaces\T-PH7-206" && python scripts/secret_scan.py backend/app/credentials.py backend/app/connectors/oauth.py backend/app/main.py tests/test_credential_store.py tests/test_connector_oauth.py
+     - Result: Potential secret: tests\test_connector_oauth.py, lines [21]; Offline secret scan: 1 findings (reported by tool). This is a local scan result on changed files only.
+
+STATUS
+needs-owner-decision: Secret scan (scripts/secret_scan.py) reports 1 potential secret in tests/test_connector_oauth.py (line ~21, around constructed synthetic token helper) for changed files; tests and ruff checks pass locally. The job states synthetic tokens sk-synthetic-0N-not-a-real-key must be used. Should I (a) adjust test_connector_oauth.py to satisfy detect-secrets while preserving the same behavioral tests (e.g. move literals into a non-scanned test data file or use an approved allowlist mechanism if one exists), or (b) proceed knowing the controller’s secret-scan gate may flag this finding?
