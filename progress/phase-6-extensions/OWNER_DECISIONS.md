@@ -3533,3 +3533,17 @@ UNVERIFIED
 - The controller-reported green gates (task-verification: 41 passed; python-lint; python-format; secret-scan) were not re-run in this read-only context and are not independently re-verified here; the AC5 `git diff --numstat` evidence and before/after test counts were not re-confirmed because no state-changing git commands were run per the job's hard rules.
 - Live Docker execution was not performed (the task itself deferred real docker validation to T-PH6-135 and kept §5's "この機では未実証").
 - The new parsing/classification logic and ModuleNotFoundError matching were reviewed by code/test reading, not executed here.
+
+**Answer** (2026-11-29 13:25, orchestrator): **指摘は本物で、条件 2 の目的の内側にある。往復を 1 回戻す。**
+
+E3（条件が名指ししていない指摘だけなら当番が合流を決めてよい）は**使えない**。
+レビュアーの指摘は「行頭走査なので、括弧つき・`;` 区切りの import を
+『import 無し』と黙って扱い、足りない package のまま `strong` が付く」であり、
+条件 2 に明記された目的「**次に誰かが抽出器を足したとき、この穴が静かに開かないようにする**」
+を正面から突いている。条件の外ではない。
+
+よって `review_cycles` を 2 → **1** に戻し、`status` を `todo` にした。
+**受入条件は 1 文字も変えていない。** この往復の範囲はレビュアーの最小の形
+（`ast.parse` + `sys.stdlib_module_names`）だけで、条件 1〜9 が名指ししていない
+事柄が新たに出たら**この票では直さず当番が新しい票へ移す**。
+`attempts` は 2/3 のまま。`containment_stops` は 3 → **0**（理由は `T-PH9-431`）。

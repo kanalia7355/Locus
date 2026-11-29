@@ -1240,3 +1240,19 @@ tests\test_jobloop.py:1051: AssertionError
 2026-11-29T12:18:55+09:00 run :: containment a-free: 3/6 stops/dispatches -> rested 6h
 =========================== short test summary info ===========================
 FAILED tests/test_jobloop.py::test_containme
+
+**Answer** (2026-11-29 13:25, orchestrator): **巻き戻しは正しい。穴は当番の許可パスである。**
+
+落ちたのは `tests/test_jobloop.py::test_containment_rest_is_readable_in_log_and_diagnose`
+の `:1051`（`containment_stops == "1"`）1 本である。あの検査の合成票の許可パスは
+`backend/app/service.py, tests/test_api.py`（`tests/test_jobloop.py:29`）で、
+現れさせる逸脱は `M leaked.py`（`:1043`）—— **1 つも掛からない**ので、
+この票の条件 1 のとおり数えない。`:1051` は**古い規則の期待値**である。
+
+**当番が `tests/test_jobloop.py` を許可パスに入れ忘れていた**（`T-PH9-429` では
+同じ理由で入れてあった）。よって許可パスにそれを加え、`test_cmd` をループ自身の
+検査まで走らせる形に直し、**条件 10 を追加**した（条件 1〜9 は変えていない）。
+`status` は `todo`、`attempts` 1 のまま、`review_cycles` は 1 → **0**
+（12:18 のレビューは APPROVED で閉じており、原因は押し合いではない）。
+`containment_stops` は 3 → **0**（その後 2 回の派遣が実装を仕上げ、連続が切れている。
+3 回の記録は票に残してある）。コード側は `T-PH9-431` として起票した。
