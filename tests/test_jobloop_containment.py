@@ -1276,3 +1276,33 @@ def test_containment_streak_resets_when_ready_for_review_and_when_reviewer_repli
             gates_module.frontend_gates,
             gates_module.changed_files,
         ) = originals
+
+
+def test_containment_rate_rests_at_31_of_97(tmp_path: Path) -> None:
+    from jobloop.roster import Roster
+
+    roster = Roster(models=["a-free", "b-free"], state_file=tmp_path / "r.json", now=1000.0)
+    for _ in range(97):
+        roster.mark_dispatched("a-free")
+    report = {}
+    for _ in range(31):
+        report = roster.mark_containment_stop("a-free", orchestrator_busy=False)
+    assert report["rested"] is True
+    assert report["dispatches"] == 97
+    assert report["containment_stops"] == 31
+    assert roster.pick() == "b-free"
+
+
+def test_containment_rate_does_not_rest_at_8_of_63(tmp_path: Path) -> None:
+    from jobloop.roster import Roster
+
+    roster = Roster(models=["a-free", "b-free"], state_file=tmp_path / "r.json", now=1000.0)
+    for _ in range(63):
+        roster.mark_dispatched("a-free")
+    report = {}
+    for _ in range(8):
+        report = roster.mark_containment_stop("a-free", orchestrator_busy=False)
+    assert report["rested"] is False
+    assert report["dispatches"] == 63
+    assert report["containment_stops"] == 8
+    assert roster.pick() == "a-free"

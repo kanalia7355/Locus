@@ -213,7 +213,7 @@ def test_containment_rate_rests_a_model_but_needs_enough_dispatches(tmp_path: Pa
     from jobloop.roster import CONTAINMENT_MIN_DISPATCHES, CONTAINMENT_RATE, COOLDOWN_SECONDS
 
     assert CONTAINMENT_MIN_DISPATCHES == 5
-    assert CONTAINMENT_RATE == 0.5
+    assert CONTAINMENT_RATE == 0.25
     roster = Roster(models=["a-free", "b-free"], state_file=tmp_path / "r.json", now=1000.0)
     for _ in range(6):
         roster.mark_dispatched("a-free")
@@ -1035,10 +1035,9 @@ def test_containment_rest_is_readable_in_log_and_diagnose(tmp_path: Path) -> Non
     controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
         worker.Ending.COMPLETED, "REPORT\n- done", model
     )
-    for _ in range(5):
+    for _ in range(7):
         controller.roster.mark_dispatched("a-free")
-    for _ in range(2):
-        controller.roster.mark_containment_stop("a-free", orchestrator_busy=False)
+    controller.roster.mark_containment_stop("a-free", orchestrator_busy=False)
 
     seen = {"n": 0}
 
@@ -1057,11 +1056,11 @@ def test_containment_rest_is_readable_in_log_and_diagnose(tmp_path: Path) -> Non
     assert reloaded.fields.get("containment_stops") == "1"
 
     log = (controller.settings.state_directory / "supervisor.log").read_text(encoding="utf-8")
-    assert "containment a-free: 3/6 stops/dispatches" in log
+    assert "containment a-free: 2/8 stops/dispatches" in log
     assert "rested" in log
 
     report = diagnose.report([])
-    assert "containment a-free: 3/6 stops/dispatches" in report
+    assert "containment a-free: 2/8 stops/dispatches" in report
     assert "rested" in report
 
 
