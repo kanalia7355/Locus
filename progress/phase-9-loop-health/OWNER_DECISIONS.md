@@ -1223,3 +1223,20 @@ not used for decision (判定に使っていない: progress/ と平易化ペー
 9 本すべてを退避して戻し、外来の未コミットパスは 0 件。
 `status` を `review` に戻した。試行 2/3 のまま、審査サイクルも消費していない。
 **次の周回でこの票を最優先で合流させること。**
+
+## T-PH9-430 — the merge broke the loop (2026-11-29T12:19:20+09:00)
+
+**Question**: The merged change left the loop's own suite failing, so the merge was rolled back. The fix has to keep the controller working.
+
+**Context**
+
+commit=9df4da51617ed01b2aae8f4cbd9fa297f2084be9
+jobloop/controller.py
+exit 1
+E        +      where {'id': 'T-JOB-1', 'phase': 'phase-test', 'status': 'todo', 'assignee': 'a-free', ...} = Task(path=WindowsPath('C:/Users/hirot/AppData/Local/Temp/pytest-of-hirot/pytest-3400/test_containment_rest_is_reada0/p...0/.jobloop-test_containment_rest_is_reada0/escaped/2026-11-29/T-JOB-1\nappeared:\n M leaked.py abc123\n", newline='\n').fields
+
+tests\test_jobloop.py:1051: AssertionError
+---------------------------- Captured stdout call -----------------------------
+2026-11-29T12:18:55+09:00 run :: containment a-free: 3/6 stops/dispatches -> rested 6h
+=========================== short test summary info ===========================
+FAILED tests/test_jobloop.py::test_containme
