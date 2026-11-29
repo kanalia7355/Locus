@@ -59,7 +59,10 @@ def test_main_checkout_tracked_change_still_stops_job(tmp_path: Path) -> None:
         seen["n"] += 1
         if seen["n"] == 1:
             return ""
-        return " M scripts/shift_check.py abc123\n M tests/test_jobloop.py def456\n"
+        return (
+            " M backend/app/service.py 0123456789abcdef\n"
+            " M tests/test_jobloop.py fedcba9876543210\n"
+        )
 
     discarded: list[tuple[Path, set[str]]] = []
     controller.dirt = dirt  # type: ignore[assignment]
@@ -132,7 +135,7 @@ def test_periodic_containment_stops_session_without_consuming_attempt(tmp_path: 
 
     def dirt(_path: Path) -> str:
         calls["n"] += 1
-        return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+        return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     controller.dirt = dirt  # type: ignore[assignment]
     controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
@@ -190,7 +193,7 @@ def test_periodic_containment_evacuates_before_reverting(tmp_path: Path) -> None
 
     def dirt(_path: Path) -> str:
         calls["n"] += 1
-        return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+        return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     controller.dirt = dirt  # type: ignore[assignment]
 
@@ -229,7 +232,7 @@ def test_periodic_containment_respects_orchestrator_busy(tmp_path: Path) -> None
 
     def dirt(_path: Path) -> str:
         calls["n"] += 1
-        return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+        return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     discarded: list[set[str]] = []
     controller.dirt = dirt  # type: ignore[assignment]
@@ -338,7 +341,7 @@ def _containment_controller(tmp_path: Path):
 
     def dirt(_path: Path) -> str:
         calls["n"] += 1
-        return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+        return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     controller.dirt = dirt  # type: ignore[assignment]
     controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
@@ -372,7 +375,7 @@ def test_first_three_containment_deviations_return_todo_not_blocked(tmp_path: Pa
 
         def dirt(_path: Path, calls=calls) -> str:
             calls["n"] += 1
-            return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+            return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
         controller.dirt = dirt  # type: ignore[assignment]
 
@@ -387,7 +390,7 @@ def test_fourth_containment_deviation_blocks_and_records_owner_decision(tmp_path
 
         def dirt(_path: Path, calls=calls) -> str:
             calls["n"] += 1
-            return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+            return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
         controller.dirt = dirt  # type: ignore[assignment]
 
@@ -408,7 +411,7 @@ def test_fourth_containment_deviation_blocks_and_records_owner_decision(tmp_path
     )
     for text in (body, decisions):
         assert "4" in text
-        assert "scripts/evil.py" in text
+        assert "backend/app/service.py" in text
         assert "escaped" in text.lower()
 
 
@@ -453,7 +456,7 @@ allowed_paths: backend/app/other.py
 
         def dirt(_path: Path, calls=calls) -> str:
             calls["n"] += 1
-            return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+            return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
         controller.dirt = dirt  # type: ignore[assignment]
         task = controller.select()
@@ -623,3 +626,235 @@ def test_containment_count_resets_on_successful_merge(tmp_path: Path) -> None:
     assert outcome.state == "delivered", outcome.detail
     done = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
     assert done.fields.get("containment_stops", "0") == "0"
+
+
+def test_no_overlap_paths_do_not_increment_containment_stops(tmp_path: Path) -> None:
+    """AC1/AC2/AC3: appeared paths outside all allowed_paths stop the job but
+    do not count as that ticket's containment deviation."""
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+
+    evacuated: list[list[str]] = []
+    reverted: list[list[str]] = []
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    calls = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        calls["n"] += 1
+        return (
+            ""
+            if calls["n"] == 1
+            else (
+                "A  docs/report/PROGRESS_2026-11-29.html -\n"
+                "A  docs/report/PROGRESS_2026-11-29.pdf -\n"
+            )
+        )
+
+    controller.dirt = dirt  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: (  # type: ignore[assignment]
+        evacuated.append([controller.changed_path(line) for line in moved])
+        or tmp_path / "escaped" / task.id
+    )
+    controller.revert_escaped = lambda moved, outside, pre: reverted.append(  # type: ignore[assignment]
+        [controller.changed_path(line) for line in moved]
+    )
+
+    task = controller.select()
+    assert task is not None
+    outcome = controller.run_job(task)
+
+    # AC2: still stopped, evacuated, reverted
+    assert outcome.state == "containment-stopped"
+    assert evacuated == [
+        ["docs/report/PROGRESS_2026-11-29.html", "docs/report/PROGRESS_2026-11-29.pdf"]
+    ]
+    assert reverted == [
+        ["docs/report/PROGRESS_2026-11-29.html", "docs/report/PROGRESS_2026-11-29.pdf"]
+    ]
+
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    # AC1: ticket containment_stops not incremented
+    assert reloaded.fields.get("containment_stops", "0") == "0"
+    assert reloaded.status == "todo"
+    assert reloaded.attempts == 0
+    # High finding guard: roster-level containment stop is still marked.
+    _dispatches, roster_stops = controller.roster.containment_stats("a-free")
+    assert roster_stops == 1
+
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
+        encoding="utf-8"
+    )
+    # AC3: reason recorded, appeared paths listed
+    assert "not increased" in body or "not counted" in body.lower()
+    assert "allowed_paths" in body
+    assert "docs/report/PROGRESS_2026-11-29.html" in body
+    assert "docs/report/PROGRESS_2026-11-29.pdf" in body
+
+
+def test_no_overlap_post_dispatch_does_not_increment_containment_stops(tmp_path: Path) -> None:
+    """AC1/AC2/AC3 on the post-dispatch containment path."""
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+    controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED, "REPORT\n- done", model
+    )
+
+    seen = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        seen["n"] += 1
+        return "" if seen["n"] == 1 else "A  docs/report/PROGRESS_2026-11-29.html -\n"
+
+    evacuated: list[list[str]] = []
+    reverted: list[list[str]] = []
+    controller.dirt = dirt  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: (  # type: ignore[assignment]
+        evacuated.append([controller.changed_path(line) for line in moved])
+        or tmp_path / "escaped" / task.id
+    )
+    controller.revert_escaped = lambda moved, outside, pre: reverted.append(  # type: ignore[assignment]
+        [controller.changed_path(line) for line in moved]
+    )
+
+    outcome = controller.run_job(controller.select())
+    assert outcome.state == "containment-stopped"
+    assert evacuated == [["docs/report/PROGRESS_2026-11-29.html"]]
+    assert reverted == [["docs/report/PROGRESS_2026-11-29.html"]]
+
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops", "0") == "0"
+    assert reloaded.status == "todo"
+    # High finding guard: roster-level containment stop is still marked.
+    _dispatches, roster_stops = controller.roster.containment_stats("a-free")
+    assert roster_stops == 1
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
+        encoding="utf-8"
+    )
+    assert "not increased" in body or "not counted" in body.lower()
+    assert "allowed_paths" in body
+    assert "docs/report/PROGRESS_2026-11-29.html" in body
+
+
+def test_mixed_overlap_is_counted_as_before(tmp_path: Path) -> None:
+    """AC4: one allowed-path hit plus one outside path is still counted."""
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    calls = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ""
+        return " M backend/app/service.py 0123456789abcdef\nA  docs/report/PROGRESS.html -\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
+    controller.revert_escaped = lambda moved, outside, pre: None  # type: ignore[assignment]
+
+    outcome = controller.run_job(controller.select())
+    assert outcome.state == "containment-stopped"
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops") == "1"
+    assert reloaded.status == "todo"
+
+
+def test_empty_allowed_paths_counts_as_before(tmp_path: Path) -> None:
+    """AC5: no allowed_paths means there is no exoneration; count as before."""
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    calls = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        calls["n"] += 1
+        return "" if calls["n"] == 1 else " M docs/report/PROGRESS.html 0123456789abcdef\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
+    controller.revert_escaped = lambda moved, outside, pre: None  # type: ignore[assignment]
+
+    task = controller.select()
+    assert task is not None
+    from jobloop import tasks as taskmod
+
+    task = taskmod.update_fields(task.path, {"allowed_paths": ""}, timestamp=controller.now())
+    outcome = controller.run_job(task)
+    assert outcome.state == "containment-stopped"
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops") == "1"
+
+
+def test_directory_allowed_path_overlap_counts_as_before(tmp_path: Path) -> None:
+    """AC6: a directory-style allowed path matches files under it."""
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    calls = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        calls["n"] += 1
+        return "" if calls["n"] == 1 else " M tests/test_foo.py 0123456789abcdef\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
+    controller.revert_escaped = lambda moved, outside, pre: None  # type: ignore[assignment]
+
+    task = controller.select()
+    assert task is not None
+    task = taskmod.update_fields(task.path, {"allowed_paths": "tests/"}, timestamp=controller.now())
+    outcome = controller.run_job(task)
+    assert outcome.state == "containment-stopped"
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops") == "1"

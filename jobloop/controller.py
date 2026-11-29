@@ -499,6 +499,52 @@ class Controller:
         self.record(task, f"OWNER DECISION REQUESTED ({self.now()})", recorded)
         return Outcome(task.id, "escalated", f"{category}: {question}")
 
+    def _appeared_overlaps_scope(self, task: Task, moved: list[str]) -> bool:
+        """Whether any appeared path overlaps the ticket's allowed paths.
+
+        Empty allowed_paths count as overlapping (AC5): with no declared scope
+        there is nothing to exonerate the ticket by.
+        """
+        allowed = [path.replace("\\", "/") for path in task.allowed_paths]
+        if not allowed:
+            return True
+        for line in moved:
+            name = self.changed_path(line)
+            if any(name == entry or name.startswith(entry.rstrip("/") + "/") for entry in allowed):
+                return True
+        return False
+
+    def containment_not_counted(
+        self, task: Task, model: str, moved: list[str], containment_note: str
+    ) -> Outcome:
+        """Stop, record, but do not count a deviation that touches no allowed path."""
+        destination = self.escape_destination(task)
+        appeared = "\n".join(f"{line[:2]} {self.changed_path(line)}" for line in moved[:25])
+        detail = (
+            f"model={model}\nworkspace={task.id}\n"
+            f"marker={self.busy_marker} present={self.operator_busy()}\n"
+            f"{containment_note}\n"
+            f"consecutive containment deviations: {task.containment_stops}/"
+            f"{CONTAINMENT_STOP_LIMIT} (not counted)\n"
+            f"evacuated={destination.as_posix()}\n"
+            f"appeared:\n{appeared}"
+        )
+        self.set_fields(task, status="todo")
+        self.record(
+            task,
+            f"CONTAINMENT STOP ({self.now()})",
+            "worker wrote outside its workspace but the appeared paths do not overlap any "
+            "of this ticket's allowed_paths; the consecutive containment deviation count "
+            "was not increased. The checkout was still stopped, evacuated, and restored.\n\n"
+            f"{detail}",
+        )
+        return Outcome(
+            task.id,
+            "containment-stopped",
+            "worker wrote outside its workspace (not counted: no allowed_paths overlap)",
+            model=model,
+        )
+
     def containment_deviation(
         self, task: Task, model: str, moved: list[str], containment_note: str
     ) -> Outcome:
@@ -1105,6 +1151,8 @@ class Controller:
             if containment["rested"]:
                 containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
                 self.note(containment_note)
+            if not self._appeared_overlaps_scope(task, escaped_during):
+                return self.containment_not_counted(task, model, escaped_during, containment_note)
             return self.containment_deviation(task, model, escaped_during, containment_note)
 
         after = self.dirt(self.settings.repository)
@@ -1148,6 +1196,8 @@ class Controller:
                 if containment["rested"]:
                     containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
                     self.note(containment_note)
+                if not self._appeared_overlaps_scope(task, moved):
+                    return self.containment_not_counted(task, model, moved, containment_note)
                 return self.containment_deviation(task, model, moved, containment_note)
 
         if self.operator_busy():
