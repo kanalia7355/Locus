@@ -1302,3 +1302,44 @@ flint 1/47 = 2%、**`agy/*` の 10 件は 120 回派遣して 0 件**。
 4 回の記録は票に残してある）、`attempts` は 0 のまま、受入条件は不変。
 **次に `iceman-free` 以外のモデルで 4 回に達したら、それが「どうにもできない場合」であり、
 当番（Opus）が自分で実装する。**
+
+## T-PH9-431 — the merge conflicted (2026-11-29T15:47:16+09:00)
+
+**Question**: The reviewed work no longer applies to the integration branch, so the merge was aborted and nothing was committed. Decide whether the job redoes its work on the current branch.
+
+**Context**
+
+commit=e291c9b4bb44570b9ca775485891dea82b7b04a7
+branch=loop/T-PH9-431-t-ph9-431
+base=648cf91ca50120f912ea269fe29dc0797883e73b (2026-11-29 13:28:19 +0900)
+behind=23 commit(s) behind loop/local-development
+preserved_ref=stale/T-PH9-431-1129
+own_changes (merge-base..HEAD):
+jobloop/controller.py             | 11 ++++++++
+ tests/test_jobloop_containment.py | 58 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 69 insertions(+)
+Auto-merging jobloop/controller.py
+Auto-merging tests/test_jobloop_containment.py
+CONFLICT (content): Merge conflict in tests/test_jobloop_containment.py
+Automatic merge failed; fix conflicts and then commit the result.
+
+## T-PH9-433 — worker stopped for a decision (2026-11-29T15:50:04+09:00)
+
+**Question**: `tests/test_jobloop.py` is outside `allowed_paths`, but `test_containment_rate_rests_a_model_but_needs_enough_dispatches` (line 216, `assert CONTAINMENT_RATE == 0.5`) and `test_containment_rest_is_readable_in_log_and_diagnose` (lines 1038-1059, which primes 2/5 = 40% stops expecting `a-free` not to rest yet) fail when `CONTAINMENT_RATE` is changed to `0.25`. Should `tests/test_jobloop.py` be added
+
+**Context**
+
+1. `test_containment_rate_rests_a_model_but_needs_enough_dispatches` (`tests/test_jobloop.py:216`) asserts `CONTAINMENT_RATE == 0.5`.
+  2. `test_containment_rest_is_readable_in_log_and_diagnose` (`tests/test_jobloop.py:1038-1059`) sets 5 dispatches and 2 stops (40%), which now rests `a-free` at 0.25 before `controller.run_job` runs.
+- Risk left behind: `tests/test_jobloop.py` currently fails with `CONTAINMENT_RATE = 0.25` until `tests/test_jobloop.py` is updated or added to `allowed_paths`.
+
+TEST
+- `python -m pytest tests/test_jobloop_containment.py tests/test_jobloop.py -q` (baseline before edits): `127 passed in 44.71s`
+- `python -m pytest tests/test_jobloop_containment.py -k "containment_rate" -q` (after adding new tests, before updating `CONTAINMENT_RATE`): `1 failed, 1 passed, 19 deselected in 2.56s` (`test_containment_rate_rests_at_31_of_97` failed as expected)
+- `python -m pytest tests/test_jobloop_containment.py tests/test_jobloop.py -q` (after all edits): `2 failed, 127 passed in 41.66s` (failed: `tests/test_jobloop.py::test_containment_rate_rests_a_model_but_needs_enough_dispatches`, `tests/test_jobloop.py::test_containment_rest_is_readable_in_log_and_diagnose`)
+- `python -m ruff check backend tests scripts jobloop`: `All checks passed!`
+- `python -m ruff format --check backend tests scripts jobloop`: `226 files already formatted`
+- `python scripts/secret_scan.py jobloop/roster.py tests/test_jobloop_containment.py`: `Offline secret scan: 0 findings`
+
+STATUS
+needs-owner-decision: `tests/test_jobloop.py` is outside `allowed_paths`, but `test_containment_rate_rests_a_model_but_needs_enough_dispatches` (line 216, `assert CONTAINMENT_RATE == 0.5`) and `test_containment_rest_is_readable_in_log_and_diagnose` (lines 1038-1059, which primes 2/5 = 40% stops expecting `a-free` not to rest yet) fail when `CONTAINMENT_RATE` is changed to `0.25`. Should `tests/test_jobloop.py` be added to `allowed_paths` for this job so those two tests can be updated to match `0.25`?
