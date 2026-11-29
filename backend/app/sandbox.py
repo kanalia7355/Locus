@@ -13,6 +13,7 @@ containment is unverified and falls back to subprocess guarantees
 (DOCUMENT_EXTRACTION_BOUNDARY.md §5).
 """
 
+import ast
 import json
 import os
 import shutil
@@ -87,6 +88,55 @@ _DOCKER_CLIENT_ENV_KEYS: tuple[str, ...] = (
 DEFAULT_DOCKER_IMAGE: str = "python:3.13-slim"
 DEFAULT_DOCKER_INTERPRETER: str = "python3"
 DOCKER_CLIENT_FAILURE_EXIT_CODES: frozenset[int] = frozenset({125, 126, 127})
+
+# Third-party packages (top-level import names) required by EXTRACTOR_SOURCE
+# scripts at runtime. Data only - the main process never imports these.
+# sys.stdlib_module_names decides what counts as stdlib; everything else used
+# by an extractor must be declared here.
+EXTRACTOR_REQUIRED_PACKAGES: frozenset[str] = frozenset({"yaml", "defusedxml"})
+
+# Third-party packages present in DEFAULT_DOCKER_IMAGE. python:3.13-slim ships
+# only the standard library, so extractors that need EXTRACTOR_REQUIRED_PACKAGES
+# cannot run inside that image. Kept as data so the docker path can answer
+# honestly without starting a container.
+DEFAULT_DOCKER_IMAGE_PACKAGES: frozenset[str] = frozenset()
+
+
+def _extractor_nonstdlib_imports(source: str) -> frozenset[str]:
+    """Return top-level non-stdlib import names used by an extractor source.
+
+    Data-only inspection: the main process never imports these modules.
+    """
+    stdlib = sys.stdlib_module_names
+    required: set[str] = set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top_level = alias.name.split(".")[0]
+                if top_level and top_level not in stdlib:
+                    required.add(top_level)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                continue
+            module = node.module
+            if not module:
+                continue
+            top_level = module.split(".")[0]
+            if top_level and top_level not in stdlib:
+                required.add(top_level)
+    return frozenset(required)
+
+
+def _missing_extractor_packages(source: str, image_packages: frozenset[str]) -> frozenset[str]:
+    return _extractor_nonstdlib_imports(source) - image_packages
+
+
+def _known_image_packages(image: str) -> frozenset[str] | None:
+    """Return packages known to be present in an image, or None when unknown."""
+    if image == DEFAULT_DOCKER_IMAGE:
+        return DEFAULT_DOCKER_IMAGE_PACKAGES
+    return None
 
 
 def _make_minimal_env() -> dict[str, str]:
@@ -429,6 +479,30 @@ def _docker_daemon_available(client_env: dict[str, str], timeout: float = 5.0) -
     return not probe.spawn_failed and not probe.timed_out and probe.exit_code == 0
 
 
+def _missing_package_from_module_error(
+    stderr: str, required_packages: frozenset[str] | None = None
+) -> str | None:
+    """Return an extractor-required package named in a ModuleNotFoundError, if any.
+
+    When *required_packages* is given, it is the authoritative requirement set
+    (e.g. derived from the extractor source). Otherwise the declared
+    EXTRACTOR_REQUIRED_PACKAGES are used.
+    """
+    required = EXTRACTOR_REQUIRED_PACKAGES if required_packages is None else required_packages
+    for raw_line in stderr.splitlines():
+        line = raw_line.strip()
+        # Typical forms: "ModuleNotFoundError: No module named 'yaml'"
+        # or "No module named 'defusedxml'"
+        marker = "No module named "
+        if marker not in line:
+            continue
+        _, _, tail = line.partition(marker)
+        name = tail.strip().strip("\"'`").split(".")[0]
+        if name in required:
+            return name
+    return None
+
+
 def _run_docker(
     script: str,
     *,
@@ -438,6 +512,21 @@ def _run_docker(
     interpreter: str = DEFAULT_DOCKER_INTERPRETER,
     content: str | bytes | None = None,
 ) -> SandboxResult:
+    known_packages = _known_image_packages(image)
+    if known_packages is not None:
+        missing = sorted(_missing_extractor_packages(script, known_packages))
+        if missing:
+            package_list = ", ".join(missing)
+            return SandboxResult(
+                success=False,
+                content=None,
+                sandbox="subprocess",
+                guarantees=dict(SUBPROCESS_GUARANTEES),
+                exit_code=None,
+                error_message=(f"抽出イメージに必要なパッケージがありません: {package_list}"),
+                bytes_read=0,
+            )
+
     client_env = _make_docker_client_env()
     if not _docker_daemon_available(client_env, timeout=timeout):
         return _run_subscript(
@@ -464,6 +553,23 @@ def _run_docker(
     )
     if not container_ran:
         return _interpret(outcome, "subprocess", SUBPROCESS_GUARANTEES)
+
+    missing_pkg = _missing_package_from_module_error(
+        outcome.stderr, _extractor_nonstdlib_imports(script)
+    )
+    if missing_pkg is not None:
+        # The container actually ran, but a required package was missing. Report the
+        # engaged boundary honestly while keeping fail-safe, non-strong guarantees.
+        return SandboxResult(
+            success=False,
+            content=None,
+            sandbox="docker",
+            guarantees=dict(SUBPROCESS_GUARANTEES),
+            exit_code=outcome.exit_code,
+            error_message=f"抽出イメージに必要なパッケージがありません: {missing_pkg}",
+            bytes_read=outcome.bytes_read,
+        )
+
     return _interpret(outcome, "docker", DOCKER_GUARANTEES)
 
 

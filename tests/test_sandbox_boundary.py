@@ -668,3 +668,128 @@ def test_extract_with_sandbox_accepts_bytes_for_ooxml() -> None:
     assert result.content is not None
     envelope = json.loads(result.content)
     assert envelope["body"] == "byte-path"
+
+
+# ---------------------------------------------------------------------------
+# 10. 抽出イメージの package 宣言と docker 経路の正直さ (T-PH6-143)
+# ---------------------------------------------------------------------------
+
+
+def test_extractor_required_packages_declared_as_data() -> None:
+    """AC1: required extraction-image packages are declared as code-readable data."""
+    required = app.sandbox.EXTRACTOR_REQUIRED_PACKAGES
+    assert isinstance(required, frozenset)
+    assert required == frozenset({"yaml", "defusedxml"})
+
+    # The declaration is data in one place, not an import of the packages.
+    mod_vars = vars(app.sandbox)
+    assert "yaml" not in mod_vars
+    assert "defusedxml" not in mod_vars
+
+
+def test_extractor_source_imports_match_declared_packages() -> None:
+    """AC2: non-stdlib EXTRACTOR_SOURCE imports must match the declaration exactly."""
+    declared = app.sandbox.EXTRACTOR_REQUIRED_PACKAGES
+    required_by_sources: set[str] = set()
+
+    for name, source in app.sandbox.EXTRACTOR_SOURCE.items():
+        required = app.sandbox._extractor_nonstdlib_imports(source)
+        required_by_sources.update(required)
+        undeclared = required - declared
+        assert not undeclared, (
+            f"{name}: non-stdlib imports {sorted(undeclared)!r} are not declared in "
+            "EXTRACTOR_REQUIRED_PACKAGES"
+        )
+
+    assert declared == frozenset(required_by_sources), (
+        "EXTRACTOR_REQUIRED_PACKAGES diverges from non-stdlib imports used by "
+        f"EXTRACTOR_SOURCE: declared={sorted(declared)!r} "
+        f"required={sorted(required_by_sources)!r}"
+    )
+
+
+def test_extractor_nonstdlib_imports_handles_valid_import_forms() -> None:
+    """AC2/review: import detection must parse Python, not guess from lines."""
+    cases = [
+        ("import yaml\nimport defusedxml.ElementTree\n", {"yaml", "defusedxml"}),
+        ("import yaml, json\n", {"yaml"}),
+        ("from yaml import safe_load\n", {"yaml"}),
+        ("from yaml import (\n    safe_load,\n    dump,\n)\n", {"yaml"}),
+        ("import yaml; import defusedxml.ElementTree\n", {"yaml", "defusedxml"}),
+        ("from defusedxml import ElementTree as ET\n", {"defusedxml"}),
+    ]
+    for source, expected in cases:
+        required = app.sandbox._extractor_nonstdlib_imports(source)
+        assert required == frozenset(expected), (source, sorted(required))
+
+
+def test_docker_missing_declared_package_refuses_without_strong(monkeypatch) -> None:
+    """AC3/AC4: docker path must not claim strong when image lacks required packages."""
+    calls: list[object] = []
+
+    def fail_if_docker_runs(command: list[str], stdin_data: bytes, **kwargs):
+        calls.append(command)
+        raise AssertionError(f"docker must not be invoked: {command!r}")
+
+    monkeypatch.setattr(app.sandbox, "_run_process", fail_if_docker_runs)
+    monkeypatch.setattr(app.sandbox.shutil, "which", lambda _name: "docker")
+
+    cases = [("yaml_text", "yaml"), ("xml_text", "defusedxml")]
+    for fmt, package_name in cases:
+        result = app.sandbox.extract_with_sandbox(fmt, "dummy", use_docker=True)
+        assert result.success is False, result.error_message
+        assert result.sandbox != "docker"
+        for guarantee, value in result.guarantees.items():
+            assert value != "strong", f"{fmt}.{guarantee} claimed strong: {result.guarantees!r}"
+        assert result.error_message is not None
+        assert package_name in result.error_message
+
+    # No docker process was started; the refusal is a pre-flight data check.
+    assert calls == []
+
+
+def test_docker_stdlib_only_extractors_not_refused_by_package_preflight(
+    monkeypatch,
+) -> None:
+    """AC3/AC6: stdlib-only extractors keep the existing docker fallback behavior."""
+    monkeypatch.setattr(app.sandbox.shutil, "which", lambda _name: None)
+    for fmt in ("plaintext", "json_text", "html_text", "toml_text", "ini_text"):
+        result = app.sandbox.extract_with_sandbox(fmt, "hello", use_docker=True)
+        assert result.sandbox == "subprocess"
+        assert result.guarantees.get("network") != "strong"
+        # plaintext/json_text/html_text/toml_text/ini_text can all extract "hello"
+        # as valid content in their own way; the key assertion is no strong claim
+        # and no package-missing refusal.
+        assert "必要なパッケージがありません" not in (result.error_message or "")
+
+
+def test_docker_container_missing_package_failure_not_strong(monkeypatch) -> None:
+    """AC3: a container ModuleNotFoundError for a declared package is not strong."""
+    monkeypatch.setattr(app.sandbox.shutil, "which", lambda _name: "docker")
+
+    def fake_run(command: list[str], stdin_data: bytes, **kwargs):
+        if len(command) >= 2 and command[1] == "info":
+            return app.sandbox._Outcome(exit_code=0, stdout="ok", stderr="")
+        return app.sandbox._Outcome(
+            exit_code=1,
+            stdout="",
+            stderr=(
+                "Traceback (most recent call last):\n"
+                '  File "<string>", line 2, in <module>\n'
+                "ModuleNotFoundError: No module named 'yaml'\n"
+            ),
+        )
+
+    monkeypatch.setattr(app.sandbox, "_run_process", fake_run)
+    result = app.sandbox._run_docker(
+        app.sandbox.YAML_TEXT_EXTRACTOR_SOURCE,
+        content="a: 1",
+        image="custom-extractor-image:1",
+    )
+    assert result.success is False
+    assert result.sandbox == "docker"
+    for guarantee, value in result.guarantees.items():
+        assert value != "strong", f"{guarantee} claimed strong: {result.guarantees!r}"
+    assert result.error_message is not None
+    assert "yaml" in result.error_message
+    assert result.exit_code == 1
