@@ -1256,3 +1256,18 @@ FAILED tests/test_jobloop.py::test_containme
 （12:18 のレビューは APPROVED で閉じており、原因は押し合いではない）。
 `containment_stops` は 3 → **0**（その後 2 回の派遣が実装を仕上げ、連続が切れている。
 3 回の記録は票に残してある）。コード側は `T-PH9-431` として起票した。
+
+## T-PH9-431 — worker wrote outside its workspace (2026-11-29T14:47:24+09:00)
+
+**Question**: The same job stopped on containment deviation 4 times in a row, so dispatch was stopped. Inspect the evacuated copy and decide how to proceed before retrying.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH9-431
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 28/92 stops/dispatches
+consecutive containment deviations: 4/4
+evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH9-431
+appeared:
+ M jobloop/controller.py
