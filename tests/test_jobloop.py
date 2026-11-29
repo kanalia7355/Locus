@@ -790,7 +790,7 @@ def test_containment_record_omits_absolute_repository_root(tmp_path: Path) -> No
 
     def dirt(path: Path) -> str:
         seen.append(str(path))
-        return "" if len(seen) == 1 else " M backend/app/service.py abc123\n"
+        return "" if len(seen) == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     controller.dirt = dirt  # type: ignore[assignment]
     outcome = controller.run_job(controller.select())
@@ -821,7 +821,7 @@ def test_containment_record_keeps_present_for_both_marker_states(tmp_path: Path)
 
     def dirt(_path: Path) -> str:
         seen["n"] += 1
-        return "" if seen["n"] == 1 else " M backend/app/service.py abc123\n"
+        return "" if seen["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     controller.dirt = dirt  # type: ignore[assignment]
 
@@ -850,7 +850,7 @@ def test_containment_record_keeps_present_for_both_marker_states(tmp_path: Path)
 
     def busy_dirt(_path: Path) -> str:
         busy_seen["n"] += 1
-        return "" if busy_seen["n"] == 1 else " M backend/app/service.py abc123\n"
+        return "" if busy_seen["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     busy.dirt = busy_dirt  # type: ignore[assignment]
     busy_outcome = busy.run_job(busy.select())
@@ -968,7 +968,7 @@ def test_a_worker_that_edits_the_main_checkout_is_escalated(tmp_path: Path) -> N
     def dirt(path: Path) -> str:
         # The main checkout has files in it that were not there before.
         seen.append(str(path))
-        return f"state-{len(seen)}"
+        return "" if len(seen) == 1 else " M backend/app/service.py 0123456789abcdef\n"
 
     controller.dirt = dirt  # type: ignore[assignment]
     outcome = controller.run_job(controller.select())
@@ -1011,7 +1011,11 @@ def test_containment_judgement_still_stops_and_clean_runs_still_pass(tmp_path: P
 
     def dirty_dirt(_path: Path) -> str:
         dirty_seen["n"] += 1
-        return "before\n" if dirty_seen["n"] == 1 else "before\n M escaped.py x\n"
+        return (
+            "before\n"
+            if dirty_seen["n"] == 1
+            else "before\n M backend/app/service.py 0123456789abcdef\n"
+        )
 
     dirty_controller.dirt = dirty_dirt  # type: ignore[assignment]
     dirty_outcome = dirty_controller.run_job(dirty_controller.select())
@@ -1040,7 +1044,9 @@ def test_containment_rest_is_readable_in_log_and_diagnose(tmp_path: Path) -> Non
 
     def dirty_dirt(_path: Path) -> str:
         seen["n"] += 1
-        return "before\n" if seen["n"] == 1 else "before\n M leaked.py abc123\n"
+        return (
+            "before\n" if seen["n"] == 1 else "before\n M backend/app/service.py 0123456789abcdef\n"
+        )
 
     controller.dirt = dirty_dirt  # type: ignore[assignment]
     outcome = controller.run_job(controller.select())
