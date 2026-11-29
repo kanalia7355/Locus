@@ -15,6 +15,7 @@ from pathlib import Path
 STATUSES = ("todo", "doing", "review", "qa", "done", "blocked")
 ATTEMPT_LIMIT = 3
 REVIEW_CYCLE_LIMIT = 2
+CONTAINMENT_STOP_LIMIT = 4
 FIELD = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
 
 
@@ -45,6 +46,13 @@ class Task:
             return int(self.fields.get("attempts", "0"))
         except ValueError as error:
             raise TaskFormatError(f"{self.path}: attempts is not an integer") from error
+
+    @property
+    def containment_stops(self) -> int:
+        try:
+            return int(self.fields.get("containment_stops", "0"))
+        except ValueError as error:
+            raise TaskFormatError(f"{self.path}: containment_stops is not an integer") from error
 
     @property
     def weight(self) -> str:

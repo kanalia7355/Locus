@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from jobloop import worker
-from tests.test_jobloop import controller_for, phase_with_task
+from tests.test_jobloop import TASK, controller_for, phase_with_task
 
 
 def test_main_checkout_untracked_litter_is_swept_and_recorded(tmp_path: Path) -> None:
@@ -66,9 +66,12 @@ def test_main_checkout_tracked_change_still_stops_job(tmp_path: Path) -> None:
     controller.discard = lambda tree, names: discarded.append((tree, set(names)))  # type: ignore[assignment]
 
     outcome = controller.run_job(controller.select())
-    assert outcome.state == "escalated"
+    assert outcome.state == "containment-stopped"
     assert "worker wrote outside its workspace" in outcome.detail
     assert discarded == []
+    reloaded = controller.jobs()[0]
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
 
 
 def test_main_checkout_litter_not_swept_when_orchestrator_busy(tmp_path: Path) -> None:
@@ -141,13 +144,14 @@ def test_periodic_containment_stops_session_without_consuming_attempt(tmp_path: 
     outcome = controller.run_job(task)
     elapsed = time.monotonic() - started
 
-    assert outcome.state == "escalated"
+    assert outcome.state == "containment-stopped"
     assert "worker wrote outside its workspace" in outcome.detail
     assert cancel_seen.is_set(), "session must be terminated on detection"
     assert elapsed < 2.0, f"must not wait for rotation timeout, took {elapsed:.2f}s"
     reloaded = controller.reread(task)
     assert reloaded.attempts == 0, "containment stop must not consume an attempt"
-    assert reloaded.status == "blocked"
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
 
 
 def test_periodic_containment_evacuates_before_reverting(tmp_path: Path) -> None:
@@ -191,8 +195,11 @@ def test_periodic_containment_evacuates_before_reverting(tmp_path: Path) -> None
     controller.dirt = dirt  # type: ignore[assignment]
 
     outcome = controller.run_job(controller.select())
-    assert outcome.state == "escalated"
+    assert outcome.state == "containment-stopped"
     assert order == ["evacuate", "revert"]
+    reloaded = controller.jobs()[0]
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
 
 
 def test_periodic_containment_respects_orchestrator_busy(tmp_path: Path) -> None:
@@ -309,3 +316,310 @@ def test_escape_destination_sanitizes_task_id(tmp_path: Path) -> None:
         # must be exactly base / YYYY-MM-DD / <safe>
         rel = dest.relative_to(base)
         assert len(rel.parts) == 2, f"unexpected depth for {raw!r}: {rel}"
+
+
+def _containment_controller(tmp_path: Path):
+    from jobloop import tasks
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    calls = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        calls["n"] += 1
+        return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
+    controller.revert_escaped = lambda moved, outside, pre: None  # type: ignore[assignment]
+    return controller, tasks
+
+
+def test_containment_deviation_count_is_recorded_on_task(tmp_path: Path) -> None:
+    controller, tasks = _containment_controller(tmp_path)
+    task = controller.select()
+    assert task is not None
+    outcome = controller.run_job(task)
+    reloaded = controller.reread(task)
+    assert outcome.state != "escalated" or reloaded.status != "blocked"
+    assert reloaded.fields.get("containment_stops") == "1"
+
+
+def test_first_three_containment_deviations_return_todo_not_blocked(tmp_path: Path) -> None:
+    controller, tasks = _containment_controller(tmp_path)
+    for count in range(1, 4):
+        task = controller.select()
+        assert task is not None, f"deviation {count} should still be dispatchable"
+        outcome = controller.run_job(task)
+        reloaded = tasks.load_phase(controller.settings.phase_directory).tasks[0]
+        assert reloaded.status == "todo", f"deviation {count} must return to todo"
+        assert reloaded.attempts == 0, "containment deviation must not consume attempts"
+        assert reloaded.fields.get("containment_stops") == str(count)
+        assert outcome.state != "escalated" or reloaded.status != "blocked"
+        # reset workspace dirt mock for next dispatch
+        calls = {"n": 0}
+
+        def dirt(_path: Path, calls=calls) -> str:
+            calls["n"] += 1
+            return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+
+        controller.dirt = dirt  # type: ignore[assignment]
+
+
+def test_fourth_containment_deviation_blocks_and_records_owner_decision(tmp_path: Path) -> None:
+    controller, tasks = _containment_controller(tmp_path)
+    for _count in range(1, 4):
+        task = controller.select()
+        assert task is not None
+        controller.run_job(task)
+        calls = {"n": 0}
+
+        def dirt(_path: Path, calls=calls) -> str:
+            calls["n"] += 1
+            return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+
+        controller.dirt = dirt  # type: ignore[assignment]
+
+    task = controller.select()
+    assert task is not None, "third deviation still returns todo"
+    outcome = controller.run_job(task)
+    reloaded = tasks.load_phase(controller.settings.phase_directory).tasks[0]
+    assert outcome.state == "escalated"
+    assert reloaded.status == "blocked"
+    assert reloaded.fields.get("containment_stops") == "4"
+    assert controller.select() is None, "blocked task must not be dispatched next cycle"
+
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
+        encoding="utf-8"
+    )
+    decisions = (controller.settings.phase_directory / "OWNER_DECISIONS.md").read_text(
+        encoding="utf-8"
+    )
+    for text in (body, decisions):
+        assert "4" in text
+        assert "scripts/evil.py" in text
+        assert "escaped" in text.lower()
+
+
+def test_other_tasks_still_dispatchable_when_one_task_blocked_by_containment(
+    tmp_path: Path,
+) -> None:
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    second = """---
+id: T-JOB-2
+phase: phase-test
+status: todo
+attempts: 0
+weight: light
+test_cmd: python -c "print('ok')"
+allowed_paths: backend/app/other.py
+---
+
+# Task `T-JOB-2`: Other
+"""
+    (tmp_path / "progress" / "phase-test" / "tasks" / "T-JOB-2.md").write_text(
+        second, encoding="utf-8"
+    )
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws1 = tmp_path / "ws1"
+    ws1.mkdir()
+    controller.workspace = lambda task: ws1  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    controller.evacuate_escaped = lambda task, moved: tmp_path / "escaped" / task.id  # type: ignore[assignment]
+    controller.revert_escaped = lambda moved, outside, pre: None  # type: ignore[assignment]
+
+    for _count in range(4):
+        calls = {"n": 0}
+
+        def dirt(_path: Path, calls=calls) -> str:
+            calls["n"] += 1
+            return "" if calls["n"] == 1 else " M scripts/evil.py abc123\n"
+
+        controller.dirt = dirt  # type: ignore[assignment]
+        task = controller.select()
+        assert task is not None
+        controller.run_job(task)
+
+    phase = taskmod.load_phase(controller.settings.phase_directory)
+    by_id = {t.id: t for t in phase.tasks}
+    assert by_id["T-JOB-1"].status == "blocked"
+    assert by_id["T-JOB-1"].fields.get("containment_stops") == "4"
+    assert by_id["T-JOB-2"].status == "todo"
+    selected = controller.select()
+    assert selected is not None and selected.id == "T-JOB-2"
+
+
+def test_non_containment_stops_do_not_increment_containment_count(tmp_path: Path) -> None:
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free", "b-free"])
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+    # attempt-failed: worker changes nothing
+    controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED, "REPORT\n- nothing", model
+    )
+    controller.dirt = lambda _path: ""  # type: ignore[assignment]
+    task = controller.select()
+    assert task is not None
+    outcome = controller.run_job(task)
+    assert outcome.state == "attempt-failed"
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops", "0") in {"0", "", None}
+
+    # escalated (non-containment) - worker asks for decision
+    phase_with_task(tmp_path / "d2")
+    controller2 = controller_for(tmp_path / "d2", ["a-free", "b-free"])
+    ws2 = tmp_path / "ws2"
+    ws2.mkdir()
+    controller2.workspace = lambda _task: ws2  # type: ignore[assignment]
+    controller2.dirt = lambda _path: ""  # type: ignore[assignment]
+    controller2.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED,
+        "REPORT\n- unclear\n\nSTATUS\n- needs-owner-decision: which format wins?",
+        model,
+    )
+    task2 = controller2.select()
+    assert task2 is not None
+    outcome2 = controller2.run_job(task2)
+    assert outcome2.state == "escalated"
+    reloaded2 = taskmod.load_phase(controller2.settings.phase_directory).tasks[0]
+    assert reloaded2.fields.get("containment_stops", "0") in {"0", "", None}
+
+    # review rejection (changes-required) - not a containment deviation
+    from jobloop import gates as gates_module
+
+    phase_with_task(tmp_path / "d3")
+    controller3 = controller_for(tmp_path / "d3", ["impl", "rev"])
+    ws3 = tmp_path / "ws3"
+    ws3.mkdir()
+    (ws3 / "backend" / "app").mkdir(parents=True)
+    (ws3 / "backend" / "app" / "service.py").write_text("ok\n", encoding="utf-8")
+    controller3.workspace = lambda _task: ws3  # type: ignore[assignment]
+    controller3.dirt = lambda _path: ""  # type: ignore[assignment]
+
+    calls = {"n": 0}
+
+    def dispatch(model, prompt, **_):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return worker.Result(
+                worker.Ending.COMPLETED, "REPORT\n- done\n\nSTATUS\n- ready-for-review", model
+            )
+        return worker.Result(
+            worker.Ending.COMPLETED, "VERDICT\n- CHANGES REQUIRED\n\nFINDINGS\n- x", model
+        )
+
+    controller3.dispatch = dispatch  # type: ignore[assignment]
+    originals = (
+        gates_module.within_scope,
+        gates_module.run_command,
+        gates_module.python_gates,
+        gates_module.frontend_gates,
+        gates_module.changed_files,
+    )
+    try:
+        gates_module.changed_files = lambda _ws: ["backend/app/service.py"]  # type: ignore[assignment]
+        gates_module.within_scope = lambda names, allowed: gates_module.Gate(
+            "scope", True, True, "ok"
+        )  # type: ignore[assignment]
+        gates_module.run_command = lambda *a, **k: gates_module.Gate("cmd", True, True, "ok")  # type: ignore[assignment]
+        gates_module.python_gates = lambda *a, **k: []  # type: ignore[assignment]
+        gates_module.frontend_gates = lambda *a, **k: []  # type: ignore[assignment]
+        task3 = controller3.select()
+        assert task3 is not None
+        outcome3 = controller3.run_job(task3)
+    finally:
+        (
+            gates_module.within_scope,
+            gates_module.run_command,
+            gates_module.python_gates,
+            gates_module.frontend_gates,
+            gates_module.changed_files,
+        ) = originals
+    assert outcome3.state == "changes-required"
+    reloaded3 = taskmod.load_phase(controller3.settings.phase_directory).tasks[0]
+    assert reloaded3.fields.get("containment_stops", "0") in {"0", "", None}
+
+
+def test_containment_count_resets_on_successful_merge(tmp_path: Path) -> None:
+    from jobloop import gates as gates_module
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path, TASK.replace("backend/app/service.py", "shared.txt"))
+    repository = tmp_path
+    # init git repo for deliver
+    from jobloop.controller import git
+
+    git(repository, "init", "-b", "loop/local-development", check=False)
+    git(repository, "config", "user.email", "t@example.invalid")
+    git(repository, "config", "user.name", "t")
+    (repository / ".gitignore").write_text(".jobloop/\n.venv/\n", encoding="utf-8")
+    (repository / "shared.txt").write_text("base\n", encoding="utf-8")
+    git(repository, "add", "-A")
+    git(repository, "commit", "-m", "base")
+
+    controller = controller_for(tmp_path, ["a-free", "b-free"])
+    controller.settings.push = False
+    task = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    # set containment_stops to 2
+    from jobloop.tasks import update_fields
+
+    task = update_fields(task.path, {"containment_stops": "2"}, timestamp=controller.now())
+
+    tree = controller.workspace(task)
+    git(tree, "config", "user.email", "w@example.invalid")
+    git(tree, "config", "user.name", "w")
+    (tree / "shared.txt").write_text("job change\n", encoding="utf-8")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-m", "job work")
+
+    original_within = gates_module.within_scope
+    original_run = gates_module.run_command
+    original_py = gates_module.python_gates
+    original_fe = gates_module.frontend_gates
+    try:
+        gates_module.within_scope = lambda names, allowed: gates_module.Gate(  # type: ignore[assignment]
+            "scope", True, True, "ok"
+        )
+        gates_module.run_command = lambda *a, **k: gates_module.Gate("cmd", True, True, "ok")  # type: ignore[assignment]
+        gates_module.python_gates = lambda *a, **k: []  # type: ignore[assignment]
+        gates_module.frontend_gates = lambda *a, **k: []  # type: ignore[assignment]
+        controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+            worker.Ending.COMPLETED, "VERDICT\n- APPROVED\n\nFINDINGS\n- none", model
+        )
+        controller.set_fields(task, status="review", model="a-free")
+        outcome = controller.resume(
+            taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+        )
+    finally:
+        gates_module.within_scope = original_within
+        gates_module.run_command = original_run
+        gates_module.python_gates = original_py
+        gates_module.frontend_gates = original_fe
+
+    assert outcome.state == "delivered", outcome.detail
+    done = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert done.fields.get("containment_stops", "0") == "0"
