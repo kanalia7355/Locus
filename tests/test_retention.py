@@ -23,6 +23,22 @@ class AcceptingScanner:
         return CLEAN
 
 
+_AUDIT_NO_UPDATE_TRIGGER = (
+    "CREATE TRIGGER IF NOT EXISTS audit_no_update "
+    "BEFORE UPDATE ON audit BEGIN "
+    "SELECT RAISE(ABORT, 'audit rows are append-only'); "
+    "END"
+)
+
+
+def _backdate_audit(conn, base_now: float) -> None:
+    # Audit rows are append-only (trigger). Tests need deterministic timestamps;
+    # temporarily drop/recreate the update guard without changing assertions.
+    conn.execute("DROP TRIGGER IF EXISTS audit_no_update")
+    conn.execute("UPDATE audit SET at=?", (base_now,))
+    conn.execute(_AUDIT_NO_UPDATE_TRIGGER)
+
+
 def test_retention_default_clock_boundary_and_setting_validation(
     service: Service, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -60,7 +76,8 @@ def test_retention_default_clock_boundary_and_setting_validation(
     with service.db() as db:
         db.execute("UPDATE documents SET created=?", (base_now,))
         db.execute("UPDATE conversations SET created=?", (base_now,))
-        db.execute("UPDATE audit SET at=?", (base_now,))
+    _backdate_audit(service.conn, base_now)
+    with service.db() as db:
         audit_total = db.execute("SELECT COUNT(*) FROM audit").fetchone()[0]
 
     # 364 days elapsed: strictly before expiry (created + 365d > now) -> 0 expired.
@@ -242,8 +259,8 @@ def test_no_unattended_deletion_across_workers_recovery_and_reopen(
             db.execute("UPDATE documents SET created=?", (base_now,))
             db.execute("UPDATE conversations SET created=?", (base_now,))
             db.execute("UPDATE messages SET created=?", (base_now,))
-            db.execute("UPDATE audit SET at=?", (base_now,))
-
+        _backdate_audit(svc.conn, base_now)
+        with svc.db() as db:
             before_doc_ids = {row[0] for row in db.execute("SELECT id FROM documents").fetchall()}
             before_conv_ids = {
                 row[0] for row in db.execute("SELECT id FROM conversations").fetchall()
@@ -353,7 +370,7 @@ def test_admin_retention_access_control_and_no_content_disclosure(
     with service.db() as db:
         db.execute("UPDATE documents SET created=?", (base_now,))
         db.execute("UPDATE conversations SET created=?", (base_now,))
-        db.execute("UPDATE audit SET at=?", (base_now,))
+    _backdate_audit(service.conn, base_now)
 
     monkeypatch.setattr(service, "_retention_now", lambda: base_now + 366 * SECONDS_PER_DAY)
 
@@ -596,7 +613,8 @@ def test_unexpired_audit_non_admin_and_in_flight_retention_delete_guards(
             "UPDATE conversations SET created=? WHERE id=?",
             (base_now + 100 * SECONDS_PER_DAY, fresh_conv),
         )
-        db.execute("UPDATE audit SET at=?", (base_now,))
+    _backdate_audit(service.conn, base_now)
+    with service.db() as db:
         sample_audit_id = db.execute("SELECT id FROM audit LIMIT 1").fetchone()[0]
 
     monkeypatch.setattr(service, "_retention_now", lambda: base_now + 366 * SECONDS_PER_DAY)

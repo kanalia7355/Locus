@@ -43,7 +43,7 @@ def test_non_admin_and_unauthenticated_registry_access_is_denied_and_audited(ser
         for row in service.conn.execute("SELECT * FROM audit")
     )
     anonymous = client_for(service)
-    assert anonymous.get("/api/admin/agent-adapters").status_code == 401
+    assert anonymous.get("/api/admin/agent-adapters").status_code == 403
     assert any(
         row["operation"] == "adapter.list" and row["outcome"] == "denied"
         for row in service.conn.execute("SELECT * FROM audit")
@@ -58,7 +58,7 @@ def test_unauthenticated_registry_flood_is_rate_limited_before_audit(service: Se
 
     responses = [anonymous.get("/api/admin/agent-adapters") for _ in range(31)]
 
-    assert [response.status_code for response in responses[:30]] == [401] * 30
+    assert [response.status_code for response in responses[:30]] == [403] * 30
     assert responses[30].status_code == 429
     after = service.conn.execute(
         "SELECT count(*) FROM audit WHERE operation='adapter.list'"
@@ -73,7 +73,7 @@ def test_unauthenticated_registry_flood_is_rate_limited_before_audit(service: Se
 def test_malformed_registry_writes_authenticate_before_validation_and_audit_once(service: Service):
     anonymous = client_for(service)
     response = anonymous.post("/api/admin/agent-adapters", headers=ORIGIN, content=b"{}")
-    assert response.status_code == 401
+    assert response.status_code == 403
     anonymous_event_count = service.conn.execute(
         "SELECT count(*) FROM audit WHERE operation='adapter.register' "
         "AND actor_id='unauthenticated'"

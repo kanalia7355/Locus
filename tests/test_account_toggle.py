@@ -75,7 +75,7 @@ def test_disable_revokes_all_sessions_and_enable_only_allows_future_login(servic
 
 def test_toggle_requires_system_admin_before_target_lookup(service):
     client = client_for(service)
-    assert toggle(client, "missing", False).status_code == 401
+    assert toggle(client, "missing", False).status_code == 403
     login(client)
     # Project/organization administration is not global account administration.
     service.assign("alice", "project-a", "organization_admin")
@@ -174,12 +174,12 @@ def test_stale_disabled_principals_cannot_rotate_or_toggle(service):
     assert error.value.status_code == 401
     with pytest.raises(HTTPException) as error:
         service.set_user_enabled(alice_token, actor.id, False)
-    assert error.value.status_code == 401
+    assert error.value.status_code == 403
     with service.db() as db:
         db.execute("UPDATE users SET enabled=0 WHERE id=?", (actor.id,))
     with pytest.raises(HTTPException) as error:
         service.set_user_enabled(admin_token, stale.id, True)
-    assert error.value.status_code == 401
+    assert error.value.status_code == 403
 
 
 def test_stale_disabled_admin_cannot_provision_but_live_admin_can(service):
@@ -228,7 +228,7 @@ def test_stale_disabled_admin_cannot_provision_but_live_admin_can(service):
     ).fetchone()[0]
     with pytest.raises(HTTPException) as error:
         service.provision_web_user(stale_admin_a, "race-blocked-user", session_token=token_a)
-    assert error.value.status_code == 401
+    assert error.value.status_code == 403
     assert (
         service.conn.execute(
             "SELECT COUNT(*) FROM users WHERE username='race-blocked-user'"

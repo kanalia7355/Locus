@@ -217,7 +217,7 @@ def test_password_length_not_leaked(service: Service) -> None:
 
 
 def test_non_admin_cannot_read_login_history(service: Service) -> None:
-    """Regular user gets 403; unauthenticated gets 401. No self-read path exists."""
+    """Regular user gets 403; unauthenticated gets 403. No self-read path exists."""
     alice = client_for(service)
     login(alice)
     resp = alice.get("/api/admin/login-history", headers=ORIGIN)
@@ -225,7 +225,7 @@ def test_non_admin_cannot_read_login_history(service: Service) -> None:
 
     anon = client_for(service)
     resp = anon.get("/api/admin/login-history", headers=ORIGIN)
-    assert resp.status_code == 401
+    assert resp.status_code == 403
 
 
 # ========================================================================

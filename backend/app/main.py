@@ -1,6 +1,7 @@
 """Development and private-network production API with fail-closed startup validation."""
 
 import asyncio
+import contextvars
 import json
 import queue
 import threading
@@ -35,6 +36,7 @@ from app.service import (
 from app.storage_postgres import configured_database_url
 
 COOKIE = "locus_session"
+_ADMIN_API: contextvars.ContextVar[bool] = contextvars.ContextVar("admin_api", default=False)
 
 
 class Input(BaseModel):
@@ -317,12 +319,21 @@ def create_app(
         openapi_url=None,
     )
     app.state.service = svc
+
+    def _registry_admin_authenticate(db: Any, token: str | None) -> Principal:
+        try:
+            return svc._authenticate(db, token)
+        except HTTPException as exc:
+            if exc.status_code == 401 and _ADMIN_API.get():
+                fail(403, "管理権限が必要です")
+            raise
+
     registry = AgentRegistry(
         # Transitional bridge: the registry port still speaks a concrete DB-API
         # connection while the engine owns the handle (T-PH7-212 migrates the typing).
         svc.conn,  # type: ignore[arg-type]
         svc.lock,
-        authenticate=svc._authenticate,
+        authenticate=_registry_admin_authenticate,
         audit=svc._audit,
         limit=svc._limit,
     )
@@ -332,34 +343,49 @@ def create_app(
 
     @app.middleware("http")
     async def boundary(request: Request, call_next: Any) -> Response:
-        client_host = request.client.host if request.client else None
-        if not is_client_allowed(client_host, deployment):
-            return JSONResponse({"detail": "Loopback access only"}, status_code=403)
-        if not is_host_allowed(request.headers.get("host"), deployment):
-            return JSONResponse({"detail": "Invalid host"}, status_code=400)
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
-            if request.headers.get("origin") not in deployment.allowed_origins:
-                return JSONResponse(
-                    {"detail": "許可された画面から操作してください"}, status_code=403
-                )
-            content = bytearray()
-            async for part in request.stream():
-                content.extend(part)
-                if len(content) > 300_000:
+        path = request.url.path
+        admin_token = _ADMIN_API.set(path == "/api/admin" or path.startswith("/api/admin/"))
+        try:
+            client_host = request.client.host if request.client else None
+            if not is_client_allowed(client_host, deployment):
+                return JSONResponse({"detail": "Loopback access only"}, status_code=403)
+            if not is_host_allowed(request.headers.get("host"), deployment):
+                return JSONResponse({"detail": "Invalid host"}, status_code=400)
+            if request.method not in {"GET", "HEAD", "OPTIONS"}:
+                if request.headers.get("origin") not in deployment.allowed_origins:
                     return JSONResponse(
-                        {"detail": "送信サイズが上限を超えています"}, status_code=413
+                        {"detail": "許可された画面から操作してください"}, status_code=403
                     )
-            request._body = bytes(content)
-            request.scope.setdefault("state", {})["registry_request_body"] = bytes(content)
-        response: Response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
-        return response
+                content = bytearray()
+                async for part in request.stream():
+                    content.extend(part)
+                    if len(content) > 300_000:
+                        return JSONResponse(
+                            {"detail": "送信サイズが上限を超えています"}, status_code=413
+                        )
+                request._body = bytes(content)
+                request.scope.setdefault("state", {})["registry_request_body"] = bytes(content)
+            response: Response = await call_next(request)
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; frame-ancestors 'none'"
+            )
+            return response
+        finally:
+            _ADMIN_API.reset(admin_token)
 
     def actor(request: Request) -> Principal:
         return svc.authenticate(request.cookies.get(COOKIE))
+
+    def admin_actor(request: Request) -> Principal:
+        try:
+            return svc.authenticate(request.cookies.get(COOKIE))
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                fail(403, "管理権限が必要です")
+            raise
 
     def validated_agent_body(
         request: Request, model: type[BaseModel], *, exclude_unset: bool = False
@@ -377,6 +403,7 @@ def create_app(
         return validate
 
     Actor = Annotated[Principal, Depends(actor)]
+    AdminActor = Annotated[Principal, Depends(admin_actor)]
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -767,12 +794,15 @@ def create_app(
             user, project, role_id, data.name, data.permissions, data.denied_permissions
         )
 
+    # 管理 API は未ログインも 403 に畳む（オーナー決定 2026-11-28）
     @app.get("/api/admin/projects")
-    def admin_projects(user: Actor) -> list[dict[str, Any]]:
+    def admin_projects(user: AdminActor) -> list[dict[str, Any]]:
         return svc.admin_projects(user)
 
     @app.post("/api/admin/projects", status_code=201)
-    def create_admin_project(data: AdminProjectInput, request: Request) -> dict[str, Any]:
+    def create_admin_project(
+        data: AdminProjectInput, request: Request, _admin: AdminActor
+    ) -> dict[str, Any]:
         if not data.project_id.strip() or not data.org_id.strip() or not data.name.strip():
             fail(422, "プロジェクトID・組織ID・名称を入力してください")
         return svc.create_admin_project(
@@ -785,30 +815,34 @@ def create_app(
 
     @app.put("/api/admin/projects/{project_id}/members")
     def set_project_member(
-        project_id: str, data: ProjectMemberInput, request: Request
+        project_id: str, data: ProjectMemberInput, request: Request, _admin: AdminActor
     ) -> dict[str, Any]:
         return svc.set_project_member(
             request.cookies.get(COOKIE), project_id, data.user_id, data.role
         )
 
     @app.delete("/api/admin/projects/{project_id}/members/{user_id}", status_code=204)
-    def remove_project_member(project_id: str, user_id: str, request: Request) -> None:
+    def remove_project_member(
+        project_id: str, user_id: str, request: Request, _admin: AdminActor
+    ) -> None:
         svc.remove_project_member(request.cookies.get(COOKIE), project_id, user_id)
 
     @app.get("/api/admin/storage")
-    def storage_status(user: Actor) -> dict[str, Any]:
+    def storage_status(user: AdminActor) -> dict[str, Any]:
         return svc.storage_status(user)
 
     @app.get("/api/admin/connectors")
-    def admin_connectors(user: Actor) -> list[dict[str, Any]]:
+    def admin_connectors(user: AdminActor) -> list[dict[str, Any]]:
         return svc.admin_connectors(user)
 
     @app.post("/api/admin/connectors/{connector_id}/sync")
-    def sync_connector(connector_id: str, data: ConnectorSyncInput, user: Actor) -> dict[str, Any]:
+    def sync_connector(
+        connector_id: str, data: ConnectorSyncInput, user: AdminActor
+    ) -> dict[str, Any]:
         return svc.sync_connector(user, connector_id, data.project_id, data.source)
 
     @app.get("/api/admin/load")
-    def load_status(user: Actor) -> dict[str, Any]:
+    def load_status(user: AdminActor) -> dict[str, Any]:
         usage = chat_runtime.slot_usage()
         return svc.load_status(
             user,
@@ -818,13 +852,13 @@ def create_app(
         )
 
     @app.get("/api/admin/models/sources")
-    def model_sources(user: Actor) -> list[dict[str, str]]:
+    def model_sources(user: AdminActor) -> list[dict[str, str]]:
         if not user.system_admin:
             fail(403, "管理権限が必要です")
         return catalog.sources()
 
     @app.post("/api/admin/models/discover")
-    def discover_models(data: ModelDiscovery, request: Request, user: Actor) -> dict[str, Any]:
+    def discover_models(data: ModelDiscovery, request: Request, user: AdminActor) -> dict[str, Any]:
         if not user.system_admin:
             fail(403, "管理権限が必要です")
         result = catalog.discover(
@@ -833,7 +867,12 @@ def create_app(
             api_key=data.api_key,
         )
         # Recheck after local I/O before returning privileged inventory metadata.
-        current = svc.authenticate(request.cookies.get(COOKIE))
+        try:
+            current = svc.authenticate(request.cookies.get(COOKIE))
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                fail(403, "管理権限が必要です")
+            raise
         svc.record_model_discovery(
             current, all(item["status"] == "complete" for item in result["sources"])
         )
@@ -881,7 +920,7 @@ def create_app(
         return result
 
     @app.get("/api/admin/models/runtime")
-    def model_runtime(user: Actor) -> dict[str, Any]:
+    def model_runtime(user: AdminActor) -> dict[str, Any]:
         if not user.system_admin:
             fail(403, "管理権限が必要です")
         active = chat_runtime.active
@@ -909,11 +948,9 @@ def create_app(
         return status
 
     @app.put("/api/admin/models/runtime")
-    def configure_model(data: ModelRuntime, request: Request, user: Actor) -> dict[str, Any]:
+    def configure_model(data: ModelRuntime, request: Request, user: AdminActor) -> dict[str, Any]:
         with svc.db() as db:
-            current = svc._authenticate(db, request.cookies.get(COOKIE))
-            if not current.system_admin:
-                fail(403, "管理権限が必要です")
+            current = svc._authenticate_system_admin(db, request.cookies.get(COOKIE))
             # Determine the source of the candidate from registered models.
             all_sources: dict[str, str] = {}
             all_sources.update(getattr(runtime, "registered_sources", {}) or {})
@@ -967,33 +1004,32 @@ def create_app(
             return result
 
     @app.put("/api/admin/users/{user_id}/enabled")
-    def set_user_enabled(user_id: str, data: AccountEnabled, request: Request) -> dict[str, Any]:
+    def set_user_enabled(
+        user_id: str, data: AccountEnabled, request: Request, _admin: AdminActor
+    ) -> dict[str, Any]:
         return svc.set_user_enabled(request.cookies.get(COOKIE), user_id, data.enabled)
 
     @app.put("/api/admin/users/{user_id}/unlock")
-    def admin_unlock_user(user_id: str, request: Request) -> dict[str, str]:
-        svc.unlock(
-            user_id,
-            actor=svc.authenticate(request.cookies.get(COOKIE)),
-        )
+    def admin_unlock_user(user_id: str, user: AdminActor) -> dict[str, str]:
+        svc.unlock(user_id, actor=user)
         return {"result": "unlocked"}
 
     @app.get("/api/admin/users")
-    def users(user: Actor) -> list[dict[str, Any]]:
+    def users(user: AdminActor) -> list[dict[str, Any]]:
         return svc.users(user)
 
     @app.post("/api/admin/users", status_code=201)
-    def provision_user(data: ProvisionUser, request: Request, user: Actor) -> dict[str, Any]:
+    def provision_user(data: ProvisionUser, request: Request, user: AdminActor) -> dict[str, Any]:
         return svc.provision_web_user(
             user, data.username, session_token=request.cookies.get(COOKIE)
         )
 
     @app.get("/api/admin/audit")
-    def audit(user: Actor) -> list[dict[str, Any]]:
+    def audit(user: AdminActor) -> list[dict[str, Any]]:
         return svc.audit(user)
 
     @app.get("/api/admin/audit/integrity")
-    def audit_integrity(user: Actor) -> dict[str, Any]:
+    def audit_integrity(user: AdminActor) -> dict[str, Any]:
         return svc.verify_audit_chain(user)
 
     @app.get("/api/admin/retention")
@@ -1016,7 +1052,7 @@ def create_app(
         )
 
     @app.get("/api/admin/login-history")
-    def login_history(user: Actor, limit: int = 200) -> list[dict[str, Any]]:
+    def login_history(user: AdminActor, limit: int = 200) -> list[dict[str, Any]]:
         return svc.get_login_history(user, limit=limit)
 
     @app.post("/api/admin/workspaces", status_code=201)
@@ -1106,15 +1142,15 @@ def create_app(
         registry.dispatch_attempt(request.cookies.get(COOKIE), workspace_id)
 
     @app.get("/api/admin/delegations/options")
-    def delegation_options(request: Request, user: Actor) -> dict[str, Any]:
+    def delegation_options(request: Request, user: AdminActor) -> dict[str, Any]:
         return svc.delegation_options(user, request.cookies.get(COOKIE))
 
     @app.get("/api/admin/delegations")
-    def delegations(request: Request, user: Actor) -> list[dict[str, Any]]:
+    def delegations(request: Request, user: AdminActor) -> list[dict[str, Any]]:
         return svc.delegations(user, request.cookies.get(COOKIE))
 
     @app.post("/api/admin/delegations", status_code=201)
-    def delegation(data: DelegationGrant, request: Request, user: Actor) -> dict[str, Any]:
+    def delegation(data: DelegationGrant, request: Request, user: AdminActor) -> dict[str, Any]:
         return svc.create_delegation(
             user,
             request.cookies.get(COOKIE),
@@ -1125,11 +1161,11 @@ def create_app(
         )
 
     @app.delete("/api/admin/delegations/{grant_id}")
-    def revoke_delegation(grant_id: str, request: Request, user: Actor) -> dict[str, Any]:
+    def revoke_delegation(grant_id: str, request: Request, user: AdminActor) -> dict[str, Any]:
         return svc.revoke_delegation(user, request.cookies.get(COOKIE), grant_id)
 
     @app.delete("/api/admin/delegations/{grant_id}/cancel")
-    def cancel_delegation(grant_id: str, request: Request, user: Actor) -> dict[str, Any]:
+    def cancel_delegation(grant_id: str, request: Request, user: AdminActor) -> dict[str, Any]:
         return svc.cancel_delegation(user, request.cookies.get(COOKIE), grant_id)
 
     return app
