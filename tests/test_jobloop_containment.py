@@ -858,3 +858,283 @@ def test_directory_allowed_path_overlap_counts_as_before(tmp_path: Path) -> None
     assert outcome.state == "containment-stopped"
     reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
     assert reloaded.fields.get("containment_stops") == "1"
+
+
+def test_reserved_device_names_use_extended_prefix_across_all_three_removal_sites(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """AC1: discard() and both revert_escaped() deletion branches prepend \\\\?\\ on Windows."""
+    from jobloop import controller as controller_module
+    from jobloop.controller import Controller
+
+    monkeypatch.setattr(controller_module.os, "name", "nt")
+
+    existing = {
+        str(tmp_path.resolve() / "ws" / "nul"),
+        str(tmp_path.resolve() / "ws" / "sub" / "con.txt"),
+        str(tmp_path.resolve() / "lpt1"),
+        str(tmp_path.resolve() / "nul"),
+    }
+    unlinked: list[str] = []
+
+    def strip_prefix(raw: str | Path) -> str:
+        text = str(raw)
+        return text[4:] if text.startswith("\\\\?\\") else text
+
+    def fake_unlink(target: str | Path) -> None:
+        raw = str(target)
+        unlinked.append(raw)
+        if not raw.startswith("\\\\?\\"):
+            raise PermissionError(5, "Access is denied", raw)
+        existing.discard(strip_prefix(raw))
+
+    monkeypatch.setattr(controller_module, "_unlink_path", fake_unlink)
+    monkeypatch.setattr(controller_module.os.path, "lexists", lambda p: strip_prefix(p) in existing)
+    monkeypatch.setattr(controller_module.os.path, "isdir", lambda _p: False)
+    monkeypatch.setattr(controller_module.os.path, "islink", lambda _p: False)
+
+    # Site 1: discard() (line ~354)
+    ws = tmp_path / "ws"
+    (ws / "sub").mkdir(parents=True)
+    failures = Controller.discard(ws, {"nul", "sub/con.txt"})
+    assert failures == []
+    assert len(unlinked) == 2
+    assert all(p.startswith("\\\\?\\") for p in unlinked)
+    assert any(p.endswith("\\nul") for p in unlinked)
+    assert any(p.endswith("\\sub\\con.txt") for p in unlinked)
+    assert str(ws.resolve() / "nul") not in existing
+    assert str(ws.resolve() / "sub" / "con.txt") not in existing
+
+    # Site 2 & 3: revert_escaped() — pre_dispatch None branch (~412) and ?? branch (~421)
+    unlinked.clear()
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    failures_revert = controller.revert_escaped(
+        moved=[
+            " M lpt1 0123456789abcdef",
+            "?? nul -",
+        ],
+        outside=" M lpt1 fedcba9876543210\n",
+        pre_dispatch={"lpt1": None},
+    )
+    assert failures_revert == []
+    assert len(unlinked) == 2
+    assert all(p.startswith("\\\\?\\") for p in unlinked)
+    assert any(p.endswith("\\lpt1") for p in unlinked)
+    assert any(p.endswith("\\nul") for p in unlinked)
+    assert existing == set()
+
+
+def test_undeletable_file_does_not_crash_loop_continues_remaining_and_records_failure(
+    tmp_path: Path,
+) -> None:
+    """AC2 & AC3: one undeletable path does not crash; others are deleted and failure recorded."""
+    from jobloop import controller as controller_module
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+    controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED,
+        "REPORT\n- done\n\nSTATUS\n- needs-owner-decision: which retry budget applies?",
+        model,
+    )
+
+    repo = controller.settings.repository
+    (repo / "locked.tmp").write_text("stuck", encoding="utf-8")
+    (repo / "cleanable.tmp").write_text("gone", encoding="utf-8")
+
+    seen = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return ""
+        return "?? locked.tmp 0123456789abcdef\n?? cleanable.tmp fedcba9876543210\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+
+    real_unlink = controller_module._unlink_path
+
+    def selective_unlink(target: str | Path) -> None:
+        if str(target).endswith("locked.tmp"):
+            raise PermissionError(5, "Access is denied", str(target))
+        real_unlink(target)
+
+    controller_module._unlink_path = selective_unlink  # type: ignore[assignment]
+    try:
+        task = controller.select()
+        assert task is not None
+        outcome = controller.run_job(task)
+    finally:
+        controller_module._unlink_path = real_unlink  # type: ignore[assignment]
+
+    # Loop did not crash, cleanable.tmp was still deleted, locked.tmp failure recorded
+    assert outcome.state == "escalated"
+    assert not (repo / "cleanable.tmp").exists(), "remaining paths must still be deleted"
+    assert (repo / "locked.tmp").exists()
+
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
+        encoding="utf-8"
+    )
+    assert "locked.tmp" in body
+    assert "PermissionError" in body or "Access is denied" in body
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.status != "doing"
+
+
+def test_containment_stop_revert_failure_records_reason_and_never_leaves_doing(
+    tmp_path: Path,
+) -> None:
+    """AC2, AC3 & AC4: revert failure during stop records reason and leaves status todo."""
+    from jobloop import controller as controller_module
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+    controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED, "REPORT\n- done", model
+    )
+
+    repo = controller.settings.repository
+    (repo / "backend" / "app").mkdir(parents=True)
+    (repo / "backend" / "app" / "service.py").write_text("escaped", encoding="utf-8")
+    (repo / "extra_escaped.py").write_text("also escaped", encoding="utf-8")
+
+    seen = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return ""
+        return "?? backend/app/service.py 0123456789abcdef\n?? extra_escaped.py fedcba9876543210\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+    real_unlink = controller_module._unlink_path
+
+    def fail_one_unlink(target: str | Path) -> None:
+        if str(target).endswith("service.py"):
+            raise PermissionError(5, "Access is denied", str(target))
+        real_unlink(target)
+
+    controller_module._unlink_path = fail_one_unlink  # type: ignore[assignment]
+    try:
+        outcome = controller.run_job(controller.select())
+    finally:
+        controller_module._unlink_path = real_unlink  # type: ignore[assignment]
+
+    assert outcome.state == "containment-stopped"
+    assert not (repo / "extra_escaped.py").exists(), "second escaped file must still be removed"
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.status == "todo"
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
+        encoding="utf-8"
+    )
+    assert "backend/app/service.py" in body
+    assert "PermissionError" in body or "Access is denied" in body
+    assert "failed" in body.lower() or "could not" in body.lower()
+
+
+def test_mid_containment_stop_exception_never_leaves_task_in_doing(tmp_path: Path) -> None:
+    """AC4: even if evacuation or revert raises mid-stop, the ticket is never stranded in doing."""
+    from jobloop import tasks as taskmod
+
+    phase_with_task(tmp_path)
+    controller = controller_for(tmp_path, ["a-free"])
+    controller.settings.containment_interval = 0.01
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    controller.workspace = lambda _task: ws  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    calls = {"n": 0}
+
+    def dirt(_path: Path) -> str:
+        calls["n"] += 1
+        return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
+
+    controller.dirt = dirt  # type: ignore[assignment]
+
+    def boom_evacuate(_task, _moved):
+        raise PermissionError(5, "simulated evacuation crash")
+
+    controller.evacuate_escaped = boom_evacuate  # type: ignore[assignment]
+
+    task = controller.select()
+    assert task is not None
+    outcome = controller.run_job(task)
+    assert outcome.state == "containment-stopped"
+
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.status in {"todo", "review"}, f"must not stay doing, got {reloaded.status}"
+    assert reloaded.status == "todo"
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
+        encoding="utf-8"
+    )
+    assert "simulated evacuation crash" in body
+
+
+def test_directory_removal_reports_errors_without_masking_and_foreign_blocks_merge(
+    tmp_path: Path,
+) -> None:
+    """AC3 & AC5: rmtree does not mask errors via ignore_errors=True; foreign blocks merge."""
+    from jobloop import controller as controller_module
+    from jobloop import tasks as taskmod
+    from jobloop.controller import Controller, git
+
+    # AC3: directory with an undeletable file reports the failure instead of hiding it
+    ws = tmp_path / "ws_dir"
+    (ws / "bad_dir").mkdir(parents=True)
+    (ws / "bad_dir" / "ok.txt").write_text("1", encoding="utf-8")
+    (ws / "bad_dir" / "stuck.txt").write_text("2", encoding="utf-8")
+
+    real_rmtree = controller_module.shutil.rmtree
+
+    def partial_rmtree(path, onerror=None, **kwargs):
+        assert not kwargs.get("ignore_errors"), "ignore_errors=True is forbidden (AC3)"
+        assert onerror is not None
+        ok_file = Path(str(path).removeprefix("\\\\?\\")) / "ok.txt"
+        if ok_file.exists():
+            ok_file.unlink()
+        stuck_path = str(Path(path) / "stuck.txt")
+        exc = PermissionError(5, "Access is denied", stuck_path)
+        onerror(controller_module.os.unlink, stuck_path, (PermissionError, exc, None))
+
+    controller_module.shutil.rmtree = partial_rmtree  # type: ignore[assignment]
+    try:
+        failures = Controller.discard(ws, {"bad_dir"})
+    finally:
+        controller_module.shutil.rmtree = real_rmtree  # type: ignore[assignment]
+
+    assert len(failures) == 1
+    assert failures[0][0] == "bad_dir"
+    assert "PermissionError" in failures[0][1]
+
+    # AC5: commit_progress_records still blocks integration when a foreign file remains
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    phase_with_task(repo)
+    git(repo, "init", "-b", "loop/local-development", check=False)
+    git(repo, "config", "user.email", "t@example.invalid")
+    git(repo, "config", "user.name", "t")
+    (repo / ".gitignore").write_text(".jobloop/\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "base")
+
+    (repo / "leftover.foreign").write_text("dirty", encoding="utf-8")
+    controller = controller_for(repo, ["a-free"])
+    task = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    dirty_report = controller.commit_progress_records(task)
+    assert "foreign" in dirty_report.lower()
+    assert "leftover.foreign" in dirty_report

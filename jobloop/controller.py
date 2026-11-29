@@ -9,6 +9,7 @@ approved by a different model.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -179,6 +180,70 @@ def slug(text: str) -> str:
     return SLUG.sub("-", text.lower()).strip("-")[:40]
 
 
+def _win32_device_safe_path(target: Path) -> str:
+    """Absolute path prefixed with ``\\\\?\\`` on Windows so reserved device names are files."""
+    normalized = os.path.normpath(str(target))
+    if os.name != "nt":
+        return normalized
+    if normalized.startswith("\\\\?\\"):
+        return normalized
+    if normalized.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + normalized[2:]
+    return "\\\\?\\" + normalized
+
+
+def _unlink_path(raw: str | Path) -> None:
+    """Single file-unlink seam so tests can inject deletion failures without making ``nul``."""
+    os.unlink(raw)
+
+
+def _remove_inside_root(root: Path, relative: str) -> str | None:
+    """Remove ``root / relative`` safely; return ``None`` or an error reason if removal failed.
+
+    Uses ``\\\\?\\``-prefixed absolute paths on Windows so reserved device names
+    (``nul``, ``con``, ``prn``, ``aux``, ``com1``..``com9``, ``lpt1``..``lpt9``)
+    are opened as filesystem entries instead of character devices, and never uses
+    ``ignore_errors=True`` so undeletable paths are reported rather than masked.
+    """
+    resolved_root = root.resolve()
+    candidate = resolved_root / relative.replace("\\", "/")
+    norm = Path(os.path.normpath(str(candidate)))
+    if resolved_root not in norm.parents:
+        return None
+    try:
+        resolved_parent = norm.parent.resolve()
+    except OSError as error:
+        return f"{error.__class__.__name__}: {error}"
+    if resolved_parent != resolved_root and resolved_root not in resolved_parent.parents:
+        return None
+
+    raw = _win32_device_safe_path(norm)
+    if not os.path.lexists(raw):
+        return None
+
+    errors: list[str] = []
+    is_junction = hasattr(os.path, "isjunction") and os.path.isjunction(raw)
+    if os.path.isdir(raw) and not os.path.islink(raw) and not is_junction:
+
+        def _on_rmtree_error(_func: object, failed_path: str, exc_info: object) -> None:
+            err = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) > 1 else exc_info
+            errors.append(f"{failed_path}: {err.__class__.__name__}: {err}")
+
+        shutil.rmtree(raw, onerror=_on_rmtree_error)
+        return "; ".join(errors) if errors else None
+
+    try:
+        if is_junction:
+            os.rmdir(raw)
+        else:
+            _unlink_path(raw)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        return f"{error.__class__.__name__}: {error}"
+    return None
+
+
 class Controller:
     def __init__(self, settings: Settings, roster: Roster, *, clock: object | None = None) -> None:
         self.settings = settings
@@ -273,20 +338,34 @@ class Controller:
         dropped &= self.untracked(tree)
         if not dropped:
             return set()
-        self.discard(tree, dropped)
-        self.record(
-            task,
-            f"WORKER LITTER REMOVED ({self.now()})",
-            f"{len(dropped)} file(s) outside `allowed_paths` that nothing in the change "
-            f"refers to were deleted: {', '.join(sorted(dropped))}.\n"
+        failures = self.discard(tree, dropped) or []
+        failed_names = {name for name, _reason in failures}
+        removed = dropped - failed_names
+        lines: list[str] = []
+        if removed:
+            lines.append(
+                f"{len(removed)} file(s) outside `allowed_paths` that nothing in the change "
+                f"refers to were deleted: {', '.join(sorted(removed))}."
+            )
+        if failures:
+            lines.append(
+                f"{len(failures)} file(s) could not be deleted:\n"
+                + "\n".join(f"- {name}: {reason}" for name, reason in failures)
+            )
+        lines.append(
             "These are command output and one-off probes — a worker reading a result by "
             "writing it to a file. The brief forbids it in so many words, so this is a "
             "deviation and not a scope drawn too narrowly; it is recorded here rather than "
             "stopping the job because the instruction has not taken with these models and "
             "nine jobs have been lost to it. Nothing inside `allowed_paths` was touched, "
-            "and no scope or acceptance criterion was changed.",
+            "and no scope or acceptance criterion was changed."
         )
-        return dropped
+        self.record(
+            task,
+            f"WORKER LITTER REMOVED ({self.now()})",
+            "\n".join(lines),
+        )
+        return removed
 
     @staticmethod
     def in_scope_files(worktree: Path, allowed: list[str]) -> list[str]:
@@ -342,16 +421,14 @@ class Controller:
         return {line[3:].strip() for line in lines if line.startswith("??")}
 
     @staticmethod
-    def discard(worktree: Path, names: set[str]) -> None:
+    def discard(worktree: Path, names: set[str]) -> list[tuple[str, str]]:
         """Delete paths inside `worktree`, refusing anything that points out of it."""
+        failures: list[tuple[str, str]] = []
         for name in sorted(names):
-            target = (worktree / name).resolve()
-            if worktree.resolve() not in target.parents:
-                continue
-            if target.is_dir():
-                shutil.rmtree(target, ignore_errors=True)
-            elif target.exists():
-                target.unlink()
+            reason = _remove_inside_root(worktree, name)
+            if reason is not None:
+                failures.append((name, reason))
+        return failures
 
     @staticmethod
     def _safe_task_id(task_id: str) -> str:
@@ -378,25 +455,34 @@ class Controller:
         root = self.settings.repository.resolve()
         for line in moved:
             path = self.changed_path(line)
-            source = (self.settings.repository / path).resolve()
-            if root not in source.parents and source != root:
+            candidate = Path(os.path.normpath(str(root / path.replace("\\", "/"))))
+            if root not in candidate.parents and candidate != root:
                 continue
-            if not source.is_file():
+            try:
+                resolved_parent = candidate.parent.resolve()
+            except OSError:
                 continue
-            target = destination / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+            if resolved_parent != root and root not in resolved_parent.parents:
+                continue
+            raw_source = _win32_device_safe_path(candidate)
+            if not os.path.isfile(raw_source) or os.path.islink(raw_source):
+                continue
+            target = Path(os.path.normpath(str(destination / path.replace("\\", "/"))))
+            with suppress(OSError):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(raw_source, _win32_device_safe_path(target))
         return destination
 
     def revert_escaped(
         self, moved: list[str], outside: str, pre_dispatch: dict[str, bytes | None]
-    ) -> None:
+    ) -> list[tuple[str, str]]:
         """Restore main-checkout paths that appeared during a dispatch.
 
         Paths that were clean before dispatch are restored to HEAD (tracked) or
         removed (untracked). Paths that were already dirty before dispatch are
         restored to their pre-dispatch content so the operator's work is not lost.
         """
+        failures: list[tuple[str, str]] = []
         outside_paths = {self.changed_path(line) for line in outside.splitlines() if line.strip()}
         for line in moved:
             path = self.changed_path(line)
@@ -405,20 +491,20 @@ class Controller:
             if path in outside_paths:
                 content = pre_dispatch.get(path)
                 if content is None:
-                    if target.exists() or target.is_symlink():
-                        if target.is_dir():
-                            shutil.rmtree(target, ignore_errors=True)
-                        else:
-                            target.unlink()
+                    reason = _remove_inside_root(self.settings.repository, path)
+                    if reason is not None:
+                        failures.append((path, reason))
                 else:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(content)
+                    try:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(content)
+                    except OSError as error:
+                        failures.append((path, f"{error.__class__.__name__}: {error}"))
                 continue
             if status == "??":
-                if target.is_dir():
-                    shutil.rmtree(target, ignore_errors=True)
-                elif target.exists() or target.is_symlink():
-                    target.unlink()
+                reason = _remove_inside_root(self.settings.repository, path)
+                if reason is not None:
+                    failures.append((path, reason))
                 continue
             git(
                 self.settings.repository,
@@ -428,6 +514,7 @@ class Controller:
                 path.replace("\\", "/"),
                 check=False,
             )
+        return failures
 
     def repair(self, task: Task, repair: selfrepair.Repair) -> None:
         """Undo one of the loop's own messes, and say in the job file that it did.
@@ -515,7 +602,13 @@ class Controller:
         return False
 
     def containment_not_counted(
-        self, task: Task, model: str, moved: list[str], containment_note: str
+        self,
+        task: Task,
+        model: str,
+        moved: list[str],
+        containment_note: str,
+        *,
+        revert_failures: list[tuple[str, str]] | None = None,
     ) -> Outcome:
         """Stop, record, but do not count a deviation that touches no allowed path."""
         destination = self.escape_destination(task)
@@ -529,6 +622,10 @@ class Controller:
             f"evacuated={destination.as_posix()}\n"
             f"appeared:\n{appeared}"
         )
+        if revert_failures:
+            detail += "\nrevert_failed:\n" + "\n".join(
+                f"- {name}: {reason}" for name, reason in revert_failures
+            )
         self.set_fields(task, status="todo")
         self.record(
             task,
@@ -546,7 +643,13 @@ class Controller:
         )
 
     def containment_deviation(
-        self, task: Task, model: str, moved: list[str], containment_note: str
+        self,
+        task: Task,
+        model: str,
+        moved: list[str],
+        containment_note: str,
+        *,
+        revert_failures: list[tuple[str, str]] | None = None,
     ) -> Outcome:
         count = task.containment_stops + 1
         destination = self.escape_destination(task)
@@ -559,6 +662,10 @@ class Controller:
             f"evacuated={destination.as_posix()}\n"
             f"appeared:\n{appeared}"
         )
+        if revert_failures:
+            detail += "\nrevert_failed:\n" + "\n".join(
+                f"- {name}: {reason}" for name, reason in revert_failures
+            )
         task = self.set_fields(task, containment_stops=str(count))
         if count >= CONTAINMENT_STOP_LIMIT:
             question = (
@@ -1094,38 +1201,74 @@ class Controller:
         thread = threading.Thread(target=_run_dispatch, daemon=True, name=f"dispatch-{task.id}")
         thread.start()
         escaped_during: list[str] = []
+        during_failures: list[tuple[str, str]] = []
         interval = max(0.1, float(self.settings.containment_interval))
-        while thread.is_alive():
-            thread.join(timeout=interval)
-            if not thread.is_alive():
+        try:
+            while thread.is_alive():
+                thread.join(timeout=interval)
+                if not thread.is_alive():
+                    break
+                after_now = self.dirt(self.settings.repository)
+                moved_now = [
+                    line
+                    for line in sorted(set(after_now.splitlines()) - outside_lines)
+                    if not self.bookkeeping(line)
+                ]
+                if not moved_now or self.operator_busy():
+                    continue
+                litter_now = self._main_checkout_litter(task, tree, moved_now)
+                if litter_now:
+                    litter_failures = self.discard(self.settings.repository, set(litter_now)) or []
+                    failed_set = {name for name, _reason in litter_failures}
+                    removed_now = sorted(set(litter_now) - failed_set)
+                    body_lines = [f"model={model}"]
+                    if removed_now:
+                        body_lines.append(
+                            f"{len(removed_now)} untracked file(s) outside `allowed_paths` that "
+                            "nothing in the change refers to appeared in the main checkout and "
+                            f"were deleted: {', '.join(removed_now)}."
+                        )
+                    if litter_failures:
+                        body_lines.append(
+                            f"{len(litter_failures)} file(s) could not be deleted:\n"
+                            + "\n".join(f"- {name}: {reason}" for name, reason in litter_failures)
+                        )
+                    body_lines.append(
+                        "These are scratch files rather than tracked source edits, so the job "
+                        "continues instead of stopping the branch."
+                    )
+                    self.record(
+                        task,
+                        f"MAIN CHECKOUT LITTER REMOVED ({self.now()})",
+                        "\n".join(body_lines),
+                    )
+                    continue
+                escaped_during = moved_now
+                cancel.set()
+                try:
+                    self.evacuate_escaped(task, escaped_during)
+                except Exception as error:  # noqa: BLE001 — record failure, still revert and finish stop
+                    during_failures.append(("(evacuate)", f"{error.__class__.__name__}: {error}"))
+                try:
+                    during_failures.extend(
+                        self.revert_escaped(escaped_during, outside, pre_dispatch) or []
+                    )
+                except Exception as error:  # noqa: BLE001 — record failure, still finish stop
+                    during_failures.append(("(revert)", f"{error.__class__.__name__}: {error}"))
                 break
-            after_now = self.dirt(self.settings.repository)
-            moved_now = [
-                line
-                for line in sorted(set(after_now.splitlines()) - outside_lines)
-                if not self.bookkeeping(line)
-            ]
-            if not moved_now or self.operator_busy():
-                continue
-            litter_now = self._main_checkout_litter(task, tree, moved_now)
-            if litter_now:
-                self.discard(self.settings.repository, set(litter_now))
-                self.record(
-                    task,
-                    f"MAIN CHECKOUT LITTER REMOVED ({self.now()})",
-                    f"model={model}\n"
-                    f"{len(litter_now)} untracked file(s) outside `allowed_paths` that nothing in "
-                    f"the change refers to appeared in the main checkout and were deleted: "
-                    f"{', '.join(sorted(litter_now))}.\n"
-                    "These are scratch files rather than tracked source edits, so the job "
-                    "continues instead of stopping the branch.",
-                )
-                continue
-            escaped_during = moved_now
-            self.evacuate_escaped(task, escaped_during)
-            self.revert_escaped(escaped_during, outside, pre_dispatch)
+        except BaseException:
             cancel.set()
-            break
+            thread.join(timeout=30)
+            with suppress(Exception):
+                current = self.reread(task)
+                if current.status == "doing":
+                    self.set_fields(
+                        current,
+                        status=prior_status if prior_status in {"todo", "review"} else "todo",
+                        assignee=prior_assignee,
+                        model=prior_model,
+                    )
+            raise
         thread.join(timeout=30)
         elapsed = self.clock() - started
         if dispatch_error:
@@ -1141,19 +1284,37 @@ class Controller:
             )
 
         if escaped_during:
-            containment = self.roster.mark_containment_stop(
-                model, orchestrator_busy=self.operator_busy()
-            )
-            containment_note = (
-                f"containment {model}: {containment['containment_stops']}/"
-                f"{containment['dispatches']} stops/dispatches"
-            )
-            if containment["rested"]:
-                containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
-                self.note(containment_note)
-            if not self._appeared_overlaps_scope(task, escaped_during):
-                return self.containment_not_counted(task, model, escaped_during, containment_note)
-            return self.containment_deviation(task, model, escaped_during, containment_note)
+            try:
+                containment = self.roster.mark_containment_stop(
+                    model, orchestrator_busy=self.operator_busy()
+                )
+                containment_note = (
+                    f"containment {model}: {containment['containment_stops']}/"
+                    f"{containment['dispatches']} stops/dispatches"
+                )
+                if containment["rested"]:
+                    containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
+                    self.note(containment_note)
+                if not self._appeared_overlaps_scope(task, escaped_during):
+                    return self.containment_not_counted(
+                        task,
+                        model,
+                        escaped_during,
+                        containment_note,
+                        revert_failures=during_failures,
+                    )
+                return self.containment_deviation(
+                    task,
+                    model,
+                    escaped_during,
+                    containment_note,
+                    revert_failures=during_failures,
+                )
+            finally:
+                with suppress(Exception):
+                    current = self.reread(task)
+                    if current.status == "doing":
+                        self.set_fields(current, status="todo")
 
         after = self.dirt(self.settings.repository)
         # Judge on what *appeared*, not on inequality. An escaping worker leaves
@@ -1172,33 +1333,73 @@ class Controller:
         if moved and not self.operator_busy():
             litter = self._main_checkout_litter(task, tree, moved)
             if litter:
-                self.discard(self.settings.repository, set(litter))
+                litter_failures = self.discard(self.settings.repository, set(litter)) or []
+                failed_set = {name for name, _reason in litter_failures}
+                removed_after = sorted(set(litter) - failed_set)
+                body_lines = [f"model={model}"]
+                if removed_after:
+                    body_lines.append(
+                        f"{len(removed_after)} untracked file(s) outside `allowed_paths` that "
+                        "nothing in the change refers to appeared in the main checkout and "
+                        f"were deleted: {', '.join(removed_after)}."
+                    )
+                if litter_failures:
+                    body_lines.append(
+                        f"{len(litter_failures)} file(s) could not be deleted:\n"
+                        + "\n".join(f"- {name}: {reason}" for name, reason in litter_failures)
+                    )
+                body_lines.append(
+                    "These are scratch files rather than tracked source edits, so the job "
+                    "continues instead of stopping the branch."
+                )
                 self.record(
                     task,
                     f"MAIN CHECKOUT LITTER REMOVED ({self.now()})",
-                    f"model={model}\n"
-                    f"{len(litter)} untracked file(s) outside `allowed_paths` that nothing in "
-                    f"the change refers to appeared in the main checkout and were deleted: "
-                    f"{', '.join(sorted(litter))}.\n"
-                    "These are scratch files rather than tracked source edits, so the job "
-                    "continues instead of stopping the branch.",
+                    "\n".join(body_lines),
                 )
             else:
-                self.evacuate_escaped(task, moved)
-                self.revert_escaped(moved, outside, pre_dispatch)
-                containment = self.roster.mark_containment_stop(
-                    model, orchestrator_busy=self.operator_busy()
-                )
-                containment_note = (
-                    f"containment {model}: {containment['containment_stops']}/"
-                    f"{containment['dispatches']} stops/dispatches"
-                )
-                if containment["rested"]:
-                    containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
-                    self.note(containment_note)
-                if not self._appeared_overlaps_scope(task, moved):
-                    return self.containment_not_counted(task, model, moved, containment_note)
-                return self.containment_deviation(task, model, moved, containment_note)
+                post_failures: list[tuple[str, str]] = []
+                try:
+                    try:
+                        self.evacuate_escaped(task, moved)
+                    except Exception as error:  # noqa: BLE001 — record failure, still revert and finish stop
+                        post_failures.append(("(evacuate)", f"{error.__class__.__name__}: {error}"))
+                    try:
+                        post_failures.extend(
+                            self.revert_escaped(moved, outside, pre_dispatch) or []
+                        )
+                    except Exception as error:  # noqa: BLE001 — record failure, still finish stop
+                        post_failures.append(("(revert)", f"{error.__class__.__name__}: {error}"))
+                    containment = self.roster.mark_containment_stop(
+                        model, orchestrator_busy=self.operator_busy()
+                    )
+                    containment_note = (
+                        f"containment {model}: {containment['containment_stops']}/"
+                        f"{containment['dispatches']} stops/dispatches"
+                    )
+                    if containment["rested"]:
+                        containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
+                        self.note(containment_note)
+                    if not self._appeared_overlaps_scope(task, moved):
+                        return self.containment_not_counted(
+                            task,
+                            model,
+                            moved,
+                            containment_note,
+                            revert_failures=post_failures,
+                        )
+                    return self.containment_deviation(
+                        task,
+                        model,
+                        moved,
+                        containment_note,
+                        revert_failures=post_failures,
+                    )
+                finally:
+                    with suppress(Exception):
+                        current = self.reread(task)
+                        if current.status == "doing":
+                            self.set_fields(current, status="todo")
 
         if self.operator_busy():
             self.record(
@@ -1627,8 +1828,8 @@ class Controller:
             )
         if self.fingerprint(tree) != before:
             stray = self.untracked(tree) - untracked
-            self.discard(tree, stray)
-            if stray and self.fingerprint(tree) == before:
+            stray_failures = self.discard(tree, stray) or []
+            if stray and not stray_failures and self.fingerprint(tree) == before:
                 # A reviewer that wrote its review to a file instead of replying
                 # has not touched the work: `T-PH6-113`'s reviewer left
                 # `review_output.md` and nothing else on 2026-11-19. The verdict
@@ -1647,13 +1848,18 @@ class Controller:
                 return Outcome(
                     task.id, "reviewer-refused", f"{reviewer} wrote to disk", model=model
                 ), reviewer
+            context = f"reviewer={reviewer}"
+            if stray_failures:
+                context += "\ndiscard_failed:\n" + "\n".join(
+                    f"- {name}: {reason}" for name, reason in stray_failures
+                )
             return (
                 self.escalate(
                     task,
                     "reviewer modified the worktree",
                     "The read-only reviewer changed files, so its verdict is void. "
                     "Decide whether to re-review with another model.",
-                    f"reviewer={reviewer}",
+                    context,
                 ),
                 None,
             )
