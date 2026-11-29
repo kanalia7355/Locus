@@ -1385,3 +1385,18 @@ log と `diagnose` の表明を両方残すこと。目安として 20 派遣・
 
 `status` は `todo`、`attempts` 0 のまま、条件 1〜10 は不変で、**条件 11 を追加**した
 （上の 2 本の主題を変えない）。`jobloop/controller.py` は依然として許可パスの外である。
+
+## T-PH9-431 — the merge conflicted (2026-11-29T16:52:37+09:00)
+
+**Question**: The workspace still holds a commit whose merge into the integration branch already conflicted, and `refresh()` refuses to discard ahead commits. Preserve and advance the workspace base before retrying.
+
+**Context**
+
+commit=e291c9b4bb44570b9ca775485891dea82b7b04a7
+base=648cf91ca50120f912ea269fe29dc0797883e73b (2026-11-29 13:28:19 +0900)
+behind=39 commit(s) behind loop/local-development
+preserved_ref=stale/T-PH9-431-1129
+own_changes (merge-base..HEAD):
+jobloop/controller.py             | 11 ++++++++
+ tests/test_jobloop_containment.py | 58 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 69 insertions(+)
