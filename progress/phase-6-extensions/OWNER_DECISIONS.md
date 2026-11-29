@@ -3547,3 +3547,42 @@ E3（条件が名指ししていない指摘だけなら当番が合流を決め
 （`ast.parse` + `sys.stdlib_module_names`）だけで、条件 1〜9 が名指ししていない
 事柄が新たに出たら**この票では直さず当番が新しい票へ移す**。
 `attempts` は 2/3 のまま。`containment_stops` は 3 → **0**（理由は `T-PH9-431`）。
+
+## T-PH6-143 — integration branch is dirty (2026-11-29T14:00:38+09:00)
+
+**Question**: The main checkout has uncommitted changes, so the reviewed commit was not merged. Decide how to integrate it.
+
+**Context**
+
+commit=cfca48fb6bebae25912636cfc257d88140d0d9c0
+foreign (判定に使った未コミットのパス):
+?? nul  → どの票の許可パスにも無い
+
+not used for decision (判定に使っていない: progress/ と平易化ページ):
+ M progress/phase-6-extensions/tasks/T-PH6-143.md
+ M progress/phase-9-loop-health/tasks/T-PH9-431.md
+
+**Answer** (2026-11-29 14:22, orchestrator): **止めていたのは 0 バイトの `nul` 1 個。消したので `review` に戻す。**
+
+この票は 14:00:38 の審査で **APPROVED**（ゲート 5 つとも green、検査 42 passed）を
+受けており、作業場所 `../.jobloop-Locus/workspaces/T-PH6-143` に `cfca48f` が
+clean な木で座っている。合流を止めたのは本体チェックアウトの外来ファイル
+`?? nul`（0 バイト、13:44 作成、Windows の予約デバイス名）1 個だけである。
+**止めたこと自体は正しい動作**で、`commit_progress_records` は `progress/` と
+再生成される案内ページ以外を 1 個でも外来として扱う。
+
+`nul` は当番の仕業ではない（当番の最後の書き込みは 13:28 の `648cf91`）。
+13:44 は `T-PH9-431` の派遣中で、ワーカーが `> nul` のような書き方をして
+落としたものである。**0 バイトであることを確かめてから消した** ——
+仕事ではなく出力の捨て先であり、`pytest_out.txt` と同じ掃除対象の側である。
+
+残った理由自体がループの欠陥だった。掃除が予約デバイス名を素の `unlink` で
+消せず（`WinError 5`）、**例外で phase-9 の周回ごと落ちた**（13:44:46 exit=1）。
+だから停止の記録も退避先も残らず、`T-PH9-431` は `doing` に取り残され、
+`nul` は居座って 16 分後にこの票の合流を止めた。
+`T-PH9-432` として起票した（実測した直し方つき: `os.unlink(r"\\?\" + 絶対パス)` は成功する）。
+
+`status` を **`review`** に戻した（`stranded()` が拾って合流を再開する）。
+**受入条件・`attempts` 2/3・`review_cycles` 1 は触っていない。** やり直させない。
+審査が残した Low 1 件（§8 の `test_cmd` の記述が古い）は APPROVED の判断を
+変えないので**この票では直さず**、`T-PH6-144` に移した。

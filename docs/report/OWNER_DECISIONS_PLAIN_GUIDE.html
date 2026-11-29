@@ -12,53 +12,63 @@
     --text: #1f2328;
     --text-muted: #57606a;
     --border: #d0d7de;
-    --accent: #2f5d8c;
-    --accent-soft: #eaf1f8;
-    --warn-bg: #fff8e6;
-    --warn-border: #d4a72c;
-    --good-bg: #eef7f1;
-    --good-border: #4a9a67;
-    --bad-bg: #fdf1f1;
-    --bad-border: #c95b5b;
-    --shadow: 0 1px 3px rgba(31, 35, 40, 0.06);
+    --accent: #2c5282;
+    --accent-bg: #ebf4ff;
+    --warn-accent: #8a4b08;
+    --warn-bg: #fff8eb;
+    --table-head: #eaeef2;
+    --code-bg: #eff1f3;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  }
+
+  :root[data-theme="light"] {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-sub: #f0f2f5;
+    --text: #1f2328;
+    --text-muted: #57606a;
+    --border: #d0d7de;
+    --accent: #2c5282;
+    --accent-bg: #ebf4ff;
+    --warn-accent: #8a4b08;
+    --warn-bg: #fff8eb;
+    --table-head: #eaeef2;
+    --code-bg: #eff1f3;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #12151a;
+    --surface: #1b2028;
+    --surface-sub: #222832;
+    --text: #e6edf3;
+    --text-muted: #9da7b3;
+    --border: #30363d;
+    --accent: #79b8ff;
+    --accent-bg: #1c2a3a;
+    --warn-accent: #e3b341;
+    --warn-bg: #2a2315;
+    --table-head: #242b35;
+    --code-bg: #262c36;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   }
 
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #14171c;
-      --surface: #1d2229;
-      --surface-sub: #252b34;
+      --bg: #12151a;
+      --surface: #1b2028;
+      --surface-sub: #222832;
       --text: #e6edf3;
       --text-muted: #9da7b3;
-      --border: #333b46;
-      --accent: #79aee6;
-      --accent-soft: #1f2e40;
-      --warn-bg: #2a2414;
-      --warn-border: #9e7a20;
-      --good-bg: #182920;
-      --good-border: #3d8458;
-      --bad-bg: #2c1b1d;
-      --bad-border: #a64d4d;
+      --border: #30363d;
+      --accent: #79b8ff;
+      --accent-bg: #1c2a3a;
+      --warn-accent: #e3b341;
+      --warn-bg: #2a2315;
+      --table-head: #242b35;
+      --code-bg: #262c36;
       --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
-  }
-
-  :root[data-theme="dark"] {
-    --bg: #14171c;
-    --surface: #1d2229;
-    --surface-sub: #252b34;
-    --text: #e6edf3;
-    --text-muted: #9da7b3;
-    --border: #333b46;
-    --accent: #79aee6;
-    --accent-soft: #1f2e40;
-    --warn-bg: #2a2414;
-    --warn-border: #9e7a20;
-    --good-bg: #182920;
-    --good-border: #3d8458;
-    --bad-bg: #2c1b1d;
-    --bad-border: #a64d4d;
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   }
 
   * {
@@ -67,18 +77,17 @@
 
   body {
     margin: 0;
-    padding: 0;
+    padding: 24px 16px 48px;
     background-color: var(--bg);
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+    font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
     line-height: 1.75;
     font-size: 16px;
   }
 
   .container {
-    max-width: 900px;
+    max-width: 880px;
     margin: 0 auto;
-    padding: 28px 18px 64px;
   }
 
   header {
@@ -87,225 +96,188 @@
 
   h1 {
     font-size: 1.65rem;
-    line-height: 1.35;
     margin: 0 0 8px;
-    color: var(--text);
+    line-height: 1.35;
   }
 
-  .lead {
+  .subtitle {
     margin: 0;
     color: var(--text-muted);
-    font-size: 0.98rem;
+    font-size: 0.95rem;
   }
 
-  h2 {
-    font-size: 1.3rem;
+  h2.section-heading {
+    font-size: 1.25rem;
     margin: 36px 0 14px;
     padding-bottom: 6px;
     border-bottom: 2px solid var(--border);
   }
 
-  h3 {
-    font-size: 1.15rem;
-    margin: 0 0 10px;
-    line-height: 1.45;
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 22px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
   }
 
-  h4 {
+  .toc-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 28px;
+    box-shadow: var(--shadow);
+  }
+
+  .toc-card h2 {
+    font-size: 1.1rem;
+    margin: 0 0 10px;
+  }
+
+  .toc-list {
+    margin: 0;
+    padding-left: 20px;
+  }
+
+  .toc-list li {
+    margin-bottom: 6px;
+  }
+
+  .toc-list a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .toc-list a:hover {
+    text-decoration: underline;
+  }
+
+  .card-header {
+    margin-bottom: 14px;
+  }
+
+  .badge {
+    display: inline-block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 4px;
+    margin-bottom: 6px;
+  }
+
+  .badge-decision {
+    background-color: var(--accent-bg);
+    color: var(--accent);
+    border: 1px solid var(--border);
+  }
+
+  .badge-notice {
+    background-color: var(--warn-bg);
+    color: var(--warn-accent);
+    border: 1px solid var(--border);
+  }
+
+  .card-title {
+    font-size: 1.15rem;
+    margin: 4px 0 2px;
+    line-height: 1.4;
+  }
+
+  .card-meta {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin: 0;
+  }
+
+  .item-block {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .item-block:first-of-type {
+    margin-top: 10px;
+  }
+
+  .item-label {
+    font-weight: 700;
     font-size: 0.98rem;
-    margin: 16px 0 6px;
+    margin: 0 0 6px;
     color: var(--accent);
   }
 
+  .notice-card .item-label {
+    color: var(--warn-accent);
+  }
+
   p {
-    margin: 0 0 10px;
+    margin: 0 0 8px;
+  }
+
+  p:last-child {
+    margin-bottom: 0;
   }
 
   ul, ol {
-    margin: 6px 0 12px;
-    padding-left: 1.4em;
+    margin: 6px 0 8px;
+    padding-left: 22px;
   }
 
   li {
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
 
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.88em;
-    background-color: var(--surface-sub);
-    padding: 1px 5px;
+    background-color: var(--code-bg);
+    padding: 2px 5px;
     border-radius: 4px;
-    border: 1px solid var(--border);
     word-break: break-all;
   }
 
-  a {
-    color: var(--accent);
-    text-decoration: none;
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  .card {
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 20px 22px;
-    margin-bottom: 20px;
-    box-shadow: var(--shadow);
-  }
-
-  .toc {
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 18px 22px;
-    margin-bottom: 24px;
-    box-shadow: var(--shadow);
-  }
-
-  .toc-title {
-    font-size: 1.05rem;
-    font-weight: 700;
-    margin: 0 0 10px;
-  }
-
-  .toc-group {
-    margin-bottom: 12px;
-  }
-
-  .toc-group:last-child {
-    margin-bottom: 0;
-  }
-
-  .toc-group-label {
-    font-weight: 700;
-    font-size: 0.92rem;
-    color: var(--text-muted);
-    margin-bottom: 4px;
-  }
-
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 14px;
-    font-size: 0.84rem;
-    color: var(--text-muted);
-  }
-
-  .badge {
-    display: inline-block;
-    padding: 2px 9px;
-    border-radius: 999px;
+  .sub-box {
     background-color: var(--surface-sub);
     border: 1px solid var(--border);
-    font-weight: 600;
-  }
-
-  .badge-decision {
-    background-color: var(--accent-soft);
-    color: var(--accent);
-    border-color: transparent;
-  }
-
-  .badge-report {
-    background-color: var(--warn-bg);
-    border-color: var(--warn-border);
-    color: var(--text);
-  }
-
-  .summary-box {
-    background-color: var(--accent-soft);
-    border-left: 4px solid var(--accent);
-    padding: 10px 14px;
-    border-radius: 0 6px 6px 0;
-    margin-bottom: 14px;
-  }
-
-  .option-box {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px 14px;
-    margin: 10px 0;
-    background-color: var(--surface-sub);
-  }
-
-  .option-title {
-    font-weight: 700;
-    margin-bottom: 8px;
-  }
-
-  .pros-cons {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  @media (max-width: 640px) {
-    .pros-cons {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .pros, .cons {
-    padding: 8px 12px;
     border-radius: 6px;
-    font-size: 0.94rem;
+    padding: 12px 14px;
+    margin-top: 8px;
   }
 
-  .pros {
-    background-color: var(--good-bg);
-    border: 1px solid var(--good-border);
-  }
-
-  .cons {
-    background-color: var(--bad-bg);
-    border: 1px solid var(--bad-border);
-  }
-
-  .pros-label, .cons-label {
-    font-weight: 700;
-    display: block;
+  .sub-box p {
     margin-bottom: 4px;
   }
 
-  .recommend-box {
-    background-color: var(--warn-bg);
-    border: 1px solid var(--warn-border);
-    border-radius: 8px;
-    padding: 10px 14px;
-    margin: 8px 0;
+  .sub-box p:last-child {
+    margin-bottom: 0;
   }
 
   .table-wrap {
     width: 100%;
     overflow-x: auto;
-    margin: 10px 0 6px;
+    margin-top: 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 6px;
   }
 
   table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 620px;
+    min-width: 520px;
     font-size: 0.92rem;
-    background-color: var(--surface);
   }
 
   th, td {
-    padding: 10px 12px;
     text-align: left;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--border);
     vertical-align: top;
   }
 
   th {
-    background-color: var(--surface-sub);
+    background-color: var(--table-head);
     font-weight: 700;
     white-space: nowrap;
   }
@@ -317,372 +289,302 @@
 </head>
 <body>
 <div class="container">
-
   <header>
     <h1>オーナーに決めてほしいこと（やさしい説明）</h1>
-    <p class="lead">いま開発が止まっている「決めてほしいこと」4件と、すでに決まった内容に対する開発チームからの「申し送り（注意点と対策の報告）」をまとめました。</p>
+    <p class="subtitle">開発チームからオーナー（発注者）への確認事項と、決定にともなう申し送り事項のまとめです。</p>
   </header>
 
-  <nav class="toc" aria-label="全体の目次">
-    <p class="toc-title">全体の目次</p>
-    <div class="toc-group">
-      <div class="toc-group-label">第1部：オーナーに決めてほしいこと（4件）</div>
-      <ol>
-        <li><a href="#dec-142">ファイルを添付するときの入口の上限と送り方（T-PH6-142）</a></li>
-        <li><a href="#dec-143">審査の回数制限を使い切った作業の扱い（T-PH6-143）</a></li>
-        <li><a href="#dec-206">テスト用の偽の合言葉が秘密情報チェックに引っかかった件（T-PH7-206）</a></li>
-        <li><a href="#dec-430">開発を自動で回す仕組みのテストが壊れて元に戻した件（T-PH9-430）</a></li>
-      </ol>
-    </div>
-    <div class="toc-group">
-      <div class="toc-group-label">第2部：決定に対する「申し送り」（決めることではなく、残る弱点と対策の報告）</div>
-      <ol>
-        <li><a href="#hand-rule">申し送りの前提とルール</a></li>
-        <li><a href="#hand-ttl">通行証の有効期限（TTL）が長いほど、漏れたときの危険時間も長くなること</a></li>
-        <li><a href="#hand-lan">同じ建物内のネットワーク（LAN）でも安全とは言い切れないこと</a></li>
-        <li><a href="#hand-sandbox">共有ツールなので、危険なファイルの被害が全員に及ぶおそれがあること</a></li>
-        <li><a href="#hand-slot">同時に動かせる枠（スロット）を増やすと、機械の性能を多く使うこと</a></li>
-        <li><a href="#hand-mfa">二段階の確認（MFA）をやめた場合の、パスワード漏えい対策</a></li>
-        <li><a href="#hand-diagram">作図のためにプログラムを動かす機能は、より厳しい安全対策が要ること</a></li>
-        <li><a href="#hand-docs">ルール文書と今回の指示に食い違いがあること（書き換えの提案）</a></li>
-      </ol>
-    </div>
+  <nav class="toc-card" aria-label="目次">
+    <h2>全体の目次</h2>
+    <ol class="toc-list">
+      <li><a href="#decision-1">決めてほしいこと 1: 添付ファイルを受け取る入口の上限と方式（T-PH6-142）</a></li>
+      <li><a href="#decision-2">決めてほしいこと 2: 未記録の変更が残っているため合体できていない件（T-PH6-143）</a></li>
+      <li><a href="#notice-legend">申し送りについて（言葉の意味と位置づけ）</a></li>
+      <li><a href="#notice-1">申し送り 1: 通行証の有効期限（TTL）を長くする場合の弱点と対策</a></li>
+      <li><a href="#notice-2">申し送り 2: 研究室内ネットワーク（LAN）の安全性と最小限の対策</a></li>
+      <li><a href="#notice-3">申し送り 3: 危ないファイルを読み込ませたときの被害範囲と隔離の前提</a></li>
+      <li><a href="#notice-4">申し送り 4: 同時に動かせる数（スロット N）と機械の性能の限界</a></li>
+      <li><a href="#notice-5">申し送り 5: 2段階認証（MFA）をなくし、IDとパスワードだけにする場合の対策</a></li>
+      <li><a href="#notice-6">申し送り 6: 決まった項目の扱いと、申し送りの位置づけ</a></li>
+      <li><a href="#notice-7">申し送り 7: AIが書いたプログラムを実行して図を作る機能（案B）の安全対策</a></li>
+      <li><a href="#notice-8">申し送り 8: ルール文書（CLAUDE.md と AGENTS.md）の食い違いの修正提案</a></li>
+    </ol>
   </nav>
 
-  <section class="card" aria-label="一覧表">
-    <h3 style="margin-top:0;">いま止まっている「決めてほしいこと」一覧</h3>
+  <h2 class="section-heading">決めてほしいこと</h2>
+
+  <article class="card" id="decision-1">
+    <div class="card-header">
+      <span class="badge badge-decision">決めてほしいこと 1</span>
+      <h3 class="card-title">添付ファイルを受け取る入口の上限と方式（T-PH6-142）</h3>
+      <p class="card-meta">段階: phase-6-extensions / 日時: 2026-11-29T05:23:00+09:00</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">1. ひとことで言うと</p>
+      <p>ファイルを添付するときの受け取り口について、「送る方式」「大きさの上限の数字」「別の制限を足すかどうか」の3つを決めてほしいです。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">2. いまどうなっているの</p>
+      <p>いまの受け取り口（プログラムの <code>backend/app/main.py</code> の91行目）は、受け取れる長さが 262,144 文字に固定されています。ファイルを文字に変換して送る仕組み（base64）を使っており、元のデータに戻した（デコードした）後で約 192 KiB（キロバイト）を超える添付ファイルは、ファイルの種類ごとの上限チェックに届く前に「422」（データを受け付けられないエラー）で止まってしまいます。</p>
+      <p>この問題は、<code>T-PH6-137</code>（Officeファイル対応）の審査で重大な指摘（High）が出たことがきっかけで見つかりました。しかし、<code>T-PH6-137</code> の作業で変更を許されているファイルの中に <code>backend/app/main.py</code> が入っていないため、そちらの作業では直せず、別の判断事項として出されました。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">3. 決めないとどうなるの</p>
+      <p><code>T-PH6-137</code>（Officeファイル対応）以降の作業で設定している「1種類あたり 10 MiB（メガバイト）まで送れる」という仕組みが、この入口が開かないため、画面の上で動くようになりません。なお、この決定を待っている間も、ほかの作業は止まらずに進みます。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">4. 選べるやり方</p>
+      <p>判断してほしい点は次の3つです。ただし、それぞれの選択肢を選んだときの詳しい「よいところ」「よくないところ」や、別の制限の具体的な中身は元の文に書かれていないため、分からない部分はそのまま記載しています。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>決めること</th>
+              <th>示されている選択肢</th>
+              <th>よいところ</th>
+              <th>よくないところ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>(1) 送る方式</td>
+              <td>A: いまの JSON + base64（文字に変換して送る方式）のまま上限だけ上げる<br>B: multipart（ファイルをそのまま送る別の入口）を新しく足す</td>
+              <td>元の文には書かれていないため、ここは分かりません。</td>
+              <td>元の文には書かれていないため、ここは分かりません。</td>
+            </tr>
+            <tr>
+              <td>(2) 上限の数字</td>
+              <td>方式Aを選ぶ場合、10 MiB を通すには「14680064」が必要。<br>（他の数字の選択肢や方式Bの場合の数字は示されていません）</td>
+              <td>元の文には書かれていないため、ここは分かりません。</td>
+              <td>元の文には書かれていないため、ここは分かりません。</td>
+            </tr>
+            <tr>
+              <td>(3) 別の制限を足すか</td>
+              <td>何か別の制限を足すか、何も足さないか。<br>（具体的な制限の選択肢は示されていません）</td>
+              <td>元の文には書かれていないため、ここは分かりません。</td>
+              <td>元の文には書かれていないため、ここは分かりません。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">5. 開発側の意見</p>
+      <p>当番の担当者は、次の組み合わせをおすすめしています。</p>
+      <ul>
+        <li>(1) 方式: <strong>A</strong>（いまの JSON + base64 のまま上限だけ上げる）</li>
+        <li>(2) 上限の数字: <strong>14680064</strong></li>
+        <li>(3) 別の制限: <strong>何も足さない</strong></li>
+      </ul>
+      <p>なお、このおすすめを選んだ詳しい理由は、元の文には書かれていないため、ここは分かりません（判断材料と理由はすべて <code>progress/phase-6-extensions/tasks/T-PH6-142.md</code> に書かれています）。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">6. 決める前に知っておくこと</p>
+      <ul>
+        <li>元の文には詳しい判断材料と理由が載っておらず、<code>progress/phase-6-extensions/tasks/T-PH6-142.md</code> にすべて書かれていると案内されています。</li>
+        <li>この決定を待っている間も、ほかの作業は止まりません。</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="card" id="decision-2">
+    <div class="card-header">
+      <span class="badge badge-decision">決めてほしいこと 2</span>
+      <h3 class="card-title">未記録の変更が残っているため合体できていない件（T-PH6-143）</h3>
+      <p class="card-meta">段階: phase-6-extensions / 日時: 2026-11-29T14:00:38+09:00</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">1. ひとことで言うと</p>
+      <p>本体側の作業場所（main checkout）に持ち主不明の変更が残っていて審査済みの変更を合体できていないため、どうやって取り込むかを決めてほしいです。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">2. いまどうなっているの</p>
+      <p>審査が終わった変更（記録番号 <code>cfca48fb6bebae25912636cfc257d88140d0d9c0</code>）を本体に合体（マージ）しようとしましたが、合体先のフォルダにまだ正式に記録されていない変更（uncommitted changes）が残っていたため、合体が止まっています。</p>
+      <p>合体を止める判定に使われた未記録のファイルは <code>nul</code>（どの作業の許可範囲にも入っていない新しいファイル）です。このほか、<code>progress/phase-6-extensions/tasks/T-PH6-143.md</code> と <code>progress/phase-9-loop-health/tasks/T-PH9-431.md</code> にも変更がありますが、これらは判定には使われていません。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">3. 決めないとどうなるの</p>
+      <p>審査が終わった変更（<code>cfca48fb6bebae25912636cfc257d88140d0d9c0</code>）が本体に取り込まれないままになります。ほかにどの作業がこの合体を待っているかは、元の文に書かれていないため、ここは分かりません。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">4. 選べるやり方</p>
+      <p>選択肢は示されていません。</p>
+    </div>
+
+    <div class="item-block">
+      <p class="item-label">6. 決める前に知っておくこと</p>
+      <ul>
+        <li>合体を止める原因として判定に使われたのは、どの作業でも触ってよいとされていない <code>nul</code> という未記録のファイルです。</li>
+        <li><code>progress/phase-6-extensions/tasks/T-PH6-143.md</code> と <code>progress/phase-9-loop-health/tasks/T-PH9-431.md</code> の変更は、この判定には使われていません。</li>
+        <li><code>nul</code> を消してよいかや、具体的な取り込み手順についての判断材料は、元の文に書かれていないため、ここは分かりません。</li>
+      </ul>
+    </div>
+  </article>
+
+  <h2 class="section-heading">申し送り（決定に対する開発チームからの報告）</h2>
+
+  <article class="card notice-card" id="notice-legend">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送りの前提</span>
+      <h3 class="card-title">言葉の意味と、この報告の位置づけ</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
+    </div>
+    <p>ここからの項目は、オーナーに新しく決めてもらうものではありません。「オーナーの決定どおりに作るが、その代わりこういう弱点や注意点が残る」という開発チームからの報告です。</p>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>作業番号</th>
-            <th>段階</th>
-            <th>何の話か</th>
-            <th>止まった日時</th>
-            <th>開発側のすすめ</th>
+            <th>印</th>
+            <th>意味</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><a href="#dec-142">T-PH6-142</a></td>
-            <td>phase-6-extensions</td>
-            <td>ファイルを添付するときの入口の上限と方式</td>
-            <td>2026-11-29 05:23</td>
-            <td>方式 A、上限 14680064、追加制限なし</td>
+            <td>【回答】</td>
+            <td>オーナーが答えたそのままの言葉</td>
           </tr>
           <tr>
-            <td><a href="#dec-143">T-PH6-143</a></td>
-            <td>phase-6-extensions</td>
-            <td>審査の回数制限（2回中2回）を使い切った</td>
-            <td>2026-11-29 12:46</td>
-            <td>記載なし（最小の直し方は示されている）</td>
+            <td>【解釈】</td>
+            <td>実際のプログラム作り（実装）が従うルール</td>
           </tr>
           <tr>
-            <td><a href="#dec-206">T-PH7-206</a></td>
-            <td>phase-7-production</td>
-            <td>テスト用の偽の鍵が秘密情報検査に引っかかった</td>
-            <td>2026-11-29 13:06</td>
-            <td>記載なし</td>
+            <td>【解禁】</td>
+            <td>この決定によって始められるようになる作業の番号</td>
           </tr>
           <tr>
-            <td><a href="#dec-430">T-PH9-430</a></td>
-            <td>phase-9-loop-health</td>
-            <td>変更を取り込んだら自動開発のテストが失敗し元に戻した</td>
-            <td>2026-11-29 12:19</td>
-            <td>記載なし</td>
+            <td>【申し送り】</td>
+            <td>開発側が同意していない点、または確認しておいてほしい点</td>
           </tr>
         </tbody>
       </table>
     </div>
-  </section>
+  </article>
 
-  <h2>第1部：オーナーに決めてほしいこと</h2>
-
-  <section class="card" id="dec-142">
-    <div class="meta">
-      <span class="badge badge-decision">決めてほしいこと</span>
-      <span class="badge">T-PH6-142</span>
-      <span class="badge">phase-6-extensions</span>
-      <span>2026-11-29 05:23</span>
+  <article class="card notice-card" id="notice-1">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 1</span>
+      <h3 class="card-title">通行証の有効期限（TTL）を長くする場合の弱点と対策</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
     </div>
-    <h3>1. ファイルを添付するときの入口の上限と送り方</h3>
-
-    <h4>ひとことで言うと</h4>
-    <div class="summary-box">
-      ファイルを添付するときの「送り方の仕組み」「受け付けられる最大の大きさ」「別の制限を足すかどうか」の3つを決めてほしいです。
+    <p>オーナーの決定どおりに進めますが、通行証の有効期限（TTL：使える時間）を長くするほど、もし通行証が外に漏れたときに「漏れた通行証を悪い人に使われてしまう時間」も長くなるという弱点が残ります。</p>
+    <div class="sub-box">
+      <p><strong>開発側が取る対策:</strong> 通行証を途中で無効にする機能（取消 / revoke）と、利用履歴の記録を必ず入れる方針で進めます。もし後から「期限を短くしたい」と指示があれば、いつでも設定で変えられます。</p>
     </div>
+  </article>
 
-    <h4>いまどうなっているの</h4>
-    <p>今のプログラム（<code>backend/app/main.py</code> の91行目）では、データを受け取る入口の大きさが「262144文字」に固定されています。ファイルを文字の列に変換して送る仕組み（base64＝ファイルを文字の並びに変えるやり方）を使っているため、もとのファイルで約 192 KiB（キロバイバイト）を超えるファイルを送ろうとすると、ファイルの種類ごとの上限チェックに行く前に、入口で「受け付けられない（422エラー）」として落ちてしまいます。</p>
-    <p>この問題は、別の作業（<code>T-PH6-137</code>）の審査で重い指摘が出たことがきっかけで見つかりましたが、<code>T-PH6-137</code> で触ってよいファイルの範囲に <code>backend/app/main.py</code> が入っていなかったため、別の判断として上がっています。</p>
-
-    <h4>決めないとどうなるの</h4>
-    <p><code>T-PH6-137</code>（Officeファイル対応）以降の作業で設定している「1つの形式につき 10 MiB（メビバイト）まで添付できる」という機能が、画面の上で動くようになりません。なお、この決定を待っている間も、ほかの作業は止まりません。</p>
-
-    <h4>選べるやり方</h4>
-    <p>判断してほしいのは次の3点です。</p>
-
-    <div class="option-box">
-      <div class="option-title">判断1：送り方の方式（A か B）</div>
-      <div class="pros-cons">
-        <div class="pros">
-          <span class="pros-label">A：今の JSON + base64（文字の列に変換して送る今のやり方）のまま、上限だけ上げる</span>
-          よいところ・よくないところの詳しい比較は、元の文には書かれていません（ここは分かりません）。10 MiB を通すには上限を 14680064 文字にする必要があります。
-        </div>
-        <div class="cons">
-          <span class="cons-label">B：multipart（ファイルを文字に変換せずそのまま送る別の入口）を別に足す</span>
-          よいところ・よくないところの詳しい比較は、元の文には書かれていません（ここは分かりません）。
-        </div>
-      </div>
+  <article class="card notice-card" id="notice-2">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 2</span>
+      <h3 class="card-title">研究室内ネットワーク（LAN）の安全性と最小限の対策</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
     </div>
-
-    <div class="option-box">
-      <div class="option-title">判断2：上限の数字</div>
-      <p>方式 A を選ぶ場合、10 MiB のファイルを通すには上限を <code>14680064</code> にする必要があります。方式 B を選ぶ場合の数字は、元の文には書かれていません（ここは分かりません）。</p>
+    <p>開発側としては、「同じ研究室のネットワーク（LAN）の中だから攻撃は起きない」という前提には安全面で同意していません。LAN の中であっても、ウイルスなどに乗っ取られて踏み台になった端末、外から持ち込まれた端末、同じ LAN につながっている別部署からのアクセスは起こりうるためです。</p>
+    <p>ただし、対策にどれだけ費用や手間（コスト）をかけるかの判断はオーナーの領分なので、仕組みが大がかりになる「重い相互認証（お互いに相手が本物か厳しく確認し合う仕組み）」は入れずに進めます。</p>
+    <div class="sub-box">
+      <p><strong>開発側が取る対策（費用がほぼゼロで効く2つ）:</strong></p>
+      <ol>
+        <li>Runner（作業を動かす仕組みや端末）を登録するときの「1回限りの合言葉」</li>
+        <li>リース（利用権 / lease）の利用記録（誰のどの利用権が、いつ、どの Runner で使われたか）</li>
+      </ol>
+      <p>この2つは、後から本人確認を強めたくなった場合の土台にもなります。</p>
     </div>
+  </article>
 
-    <div class="option-box">
-      <div class="option-title">判断3：この入口に別の制限を足すか</div>
-      <p>「別の制限を足す」か「何も足さない」かを選びます。足す場合の具体的な制限内容や、それぞれのよいところ・よくないところは、元の文には書かれていません（ここは分かりません）。</p>
+  <article class="card notice-card" id="notice-3">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 3</span>
+      <h3 class="card-title">危ないファイルを読み込ませたときの被害範囲と隔離の前提</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
     </div>
-
-    <h4>開発側の意見</h4>
-    <div class="recommend-box">
-      <p style="margin-bottom:0;">担当者のすすめは、<strong>「方式は A」「上限の数字は 14680064」「別の制限は何も足さない」</strong>です。判断材料と理由は別の記録ファイル（<code>progress/phase-6-extensions/tasks/T-PH6-142.md</code>）にすべて書かれています（元の文の中には、その詳しい理由までは転記されていません）。</p>
+    <p>「危ないデータを入れるのは本人のせい」という考え方は、被害が本人だけにとどまる場合にしか成り立ちません。Locus はみんなで使う共有ツールなので、悪意のあるファイルが開かれた瞬間に、被害はサーバ側（つまり全員の資料が入っている場所）にまで及ぶおそれがあります。</p>
+    <div class="sub-box">
+      <p><strong>開発側が取る対策:</strong> 外から隔離された安全な箱の中で動かす仕組み（サンドボックス）を使うことでその危険の差を埋めるようにし、その前提で「いろいろなファイルを広く受け入れる」仕組みを作ります。</p>
     </div>
+  </article>
 
-    <h4>決める前に知っておくこと</h4>
+  <article class="card notice-card" id="notice-4">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 4</span>
+      <h3 class="card-title">同時に動かせる数（スロット N）と機械の性能の限界</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
+    </div>
+    <p>同時に動かせる枠（スロット）を増やすと、それに比例してメモリや GPU（画像や計算を処理する部品）の消費量が増えます。実際にいくつまで動かせるか（N の上限）は、このシステムを置く実機の性能で決まります。</p>
+    <div class="sub-box">
+      <p><strong>開発側が取る対策:</strong> N は設定で変えられる値のままにしておき、起動したときに実際の機械の性能を測って、上限を超えていたら警告を出すようにします。</p>
+    </div>
+  </article>
+
+  <article class="card notice-card" id="notice-5">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 5</span>
+      <h3 class="card-title">2段階認証（MFA）をなくし、IDとパスワードだけにする場合の対策</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
+    </div>
+    <p>2段階認証（MFA：パスワードに加えて別の確認コードなどで本人確認する仕組み）は、2026-11-09 の記録では「本番では必須」と整理されていましたが、今回の回答で「不要」に変わりました。そのため、<code>IAM-005</code> という項目の扱いを「実装しない（オーナー判断 2026-11-16）」に改めます。</p>
+    <p>ID とパスワードだけにする場合、パスワードが1つ漏れるとそのまま全資料が見られてしまうという弱点が残ります。</p>
+    <div class="sub-box">
+      <p><strong>開発側が取る対策（標準で入れるルール）:</strong></p>
+      <ul>
+        <li>パスワードの最低限の強さ</li>
+        <li>ログインの失敗回数による一時的なロック（使えなくすること）</li>
+        <li>既存の <code>must_rotate</code>（新しく発行したときと、管理者がリセットした後の初回ログイン時に必ずパスワードを変更させる仕組み。定期的な変更を強制するものではありません）</li>
+        <li>ログイン履歴を管理者が見られるようにすること</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="card notice-card" id="notice-6">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 6</span>
+      <h3 class="card-title">決まった項目の扱いと、申し送りの位置づけ</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
+    </div>
     <ul>
-      <li><code>T-PH6-137</code> で許可されていたファイルの範囲に <code>backend/app/main.py</code> が入っていなかったため、その作業の中で直すことができませんでした。</li>
-      <li>この決定を待っている間も、ほかの作業は止まらずに進みます。</li>
+      <li>ここで決まった項目は、<code>PROGRESS.md</code>（進捗を管理する表）の作業（ジョブ）に変換して進めます。決定のない項目は作業にしません。</li>
+      <li>【申し送り】はオーナーの決定を覆すものではありません。開発側が弱点を補うために取る対策をはっきり書いているだけなので、オーナーから「不要」と指示されれば外します。</li>
     </ul>
-  </section>
+  </article>
 
-  <section class="card" id="dec-143">
-    <div class="meta">
-      <span class="badge badge-decision">決めてほしいこと</span>
-      <span class="badge">T-PH6-143</span>
-      <span class="badge">phase-6-extensions</span>
-      <span>2026-11-29 12:46</span>
+  <article class="card notice-card" id="notice-7">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 7</span>
+      <h3 class="card-title">AIが書いたプログラムを実行して図を作る機能（案B）の安全対策</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
     </div>
-    <h3>2. 審査の回数制限を使い切った作業の扱い</h3>
-
-    <h4>ひとことで言うと</h4>
-    <div class="summary-box">
-      審査担当者からまだ修正を求められていますが、決められたやり直し回数のうち審査の回数制限（2回中2回）を使い切ったため、どうするか決めてほしいです。
+    <p>案B（コード実行：プログラムを実行して図を作ること）は、ファイルを読み取るだけの「ファイル解析」よりも踏み込んだ危険な境界になります。ファイル解析は「攻撃者が選んだデータを読む」のに対し、作図は「AIモデルが書いた命令（プログラム）を実際に実行する」ことになるためです。</p>
+    <div class="sub-box">
+      <p><strong>開発側が取る対策:</strong> <code>T-PH6-104</code> で作った安全の境界をそのまま使い回すのではなく、作図用として次の条件を追加する前提で進め、これらを <code>T-PH6-114</code> の合格条件（受入条件）に組み込みます。</p>
+      <ul>
+        <li>実行するのは AI が作ったコードだけにし、利用者の資料原本は「読み取り専用（書き換え禁止）」で渡す</li>
+        <li>出力は「画像1枚」と「標準出力（文字の画面出力）」だけに限る</li>
+        <li>ネットワーク（通信）は遮断する</li>
+        <li>実行時間とメモリは作図用に別の枠を用意する</li>
+      </ul>
     </div>
+  </article>
 
-    <h4>いまどうなっているの</h4>
-    <p>全体の挑戦回数 3回中 2回目、その中の審査のやりとり回数 2回中 2回目を使い切りました。審査担当者は、プログラムが「必要な外部部品（パッケージ）」を読み取る仕組みに穴があると指摘しています。</p>
-    <p>今の仕組みは、行の先頭が <code>import </code> や <code>from </code> で始まる文字だけを見て、カンマ区切りの場合は最初の1つしか拾いません。そのため、Python（開発に使っているプログラミング言語）として正しい書き方であっても、かっこで囲んだ複数行の書き方や、セミコロンで区切る書き方を読み落とします。</p>
-    <p>その結果、必要な部品が足りないのに事前チェック（<code>_missing_extractor_packages</code>）が「不足なし」と誤解してそのまま動かしてしまい、隔離環境の中で「部品がない（<code>ModuleNotFoundError</code>）」というエラーで止まります。事後の確認（<code>_missing_package_from_module_error</code>）も同じ空の一覧を見るため原因に気づけず、本来は「部品が足りないから安全のため拒否する」（作業条件 AC3）べき場面で、強い安全保証がついたままの一般的なエラーとして返ってしまいます。</p>
-
-    <h4>決めないとどうなるの</h4>
-    <p>この作業（<code>T-PH6-143</code>）の審査が終わらず、先に進めません。ほかにこの決定を待っている具体的な作業があるかどうかは、元の文には書かれていません（ここは分かりません）。</p>
-
-    <h4>選べるやり方</h4>
-    <p>選択肢は示されていません。</p>
-    <p>なお、元の文には「最小の直し方」として、Python に最初からある構文解析の仕組み（<code>ast.parse</code>＝プログラムの構造を木のように正確に読み取る仕組み）を使って <code>ast.Import</code> と <code>ast.ImportFrom</code> から部品名を集め、Python に最初から入っている標準の部品（<code>sys.stdlib_module_names</code>）を除く方法が書かれています。</p>
-
-    <h4>決める前に知っておくこと</h4>
-    <ul>
-      <li>元の文の最初の一部が途中で切れています（<code>r, so valid...</code> から始まっています）。</li>
-      <li>進行管理役（controller）が合格と報告したチェック（テスト41件の合格、書き方・書式の検査、秘密情報検査）は、読み取り専用の審査環境では再実行して確かめていません。変更行数の確認（AC5 の <code>git diff --numstat</code>）やテスト数の前後比較も、状態を変える操作を禁止するルールのため再確認していません。</li>
-      <li>実際の Docker（隔離された実行環境）を使った動作確認は行っていません（この確認は <code>T-PH6-135</code> に先送りされており、この環境では未実証とされています）。</li>
-      <li>新しく書かれた解析の仕組みとエラーの照合は、コードとテストを読んで確認しただけで、実際には動かしていません。</li>
-    </ul>
-  </section>
-
-  <section class="card" id="dec-206">
-    <div class="meta">
-      <span class="badge badge-decision">決めてほしいこと</span>
-      <span class="badge">T-PH7-206</span>
-      <span class="badge">phase-7-production</span>
-      <span>2026-11-29 13:06</span>
+  <article class="card notice-card" id="notice-8">
+    <div class="card-header">
+      <span class="badge badge-notice">申し送り 8</span>
+      <h3 class="card-title">ルール文書（CLAUDE.md と AGENTS.md）の食い違いの修正提案</h3>
+      <p class="card-meta">段階: phase-6-extensions</p>
     </div>
-    <h3>3. テスト用の偽の合言葉が秘密情報チェックに引っかかった件</h3>
-
-    <h4>ひとことで言うと</h4>
-    <div class="summary-box">
-      テスト用に使うよう決められている偽の合言葉（秘密鍵）が、秘密情報を見つける自動チェックに引っかかってしまったため、書き方を工夫して回避するか、そのまま進めるかを決めてほしいです。
+    <p>ルールが書かれている <code>CLAUDE.md</code> と <code>AGENTS.md</code> という2つのファイルには、現在「サブエージェント駆動開発・並列エージェント起動を行わない（複数のAI作業員を同時に動かして開発しない）」とはっきり書かれており、今回の指示と食い違っています。</p>
+    <p>食い違いを放置すると、次に別の担当者が読んだときにどちらが正しいのか分からなくなってしまいます。</p>
+    <div class="sub-box">
+      <p><strong>開発側からの提案:</strong> 実態に合わせて両方のファイルを更新することを提案します。ただし、ルール文書（governance）の文面変更にはオーナーの承認が必要なため、ここでは提案だけにとどめます。</p>
     </div>
-
-    <h4>いまどうなっているの</h4>
-    <p>この作業の指示では、テスト用の偽の合言葉として <code>sk-synthetic-0N-not-a-real-key</code> という文字を使わなければならないと決まっています。プログラムの動作テスト（1件、3件、および関連テスト計45件）や、コードの書き方・書式のチェック（ruff）は、手元の環境ですべて合格しました。</p>
-    <p>しかし、秘密情報がコードに紛れ込んでいないか調べる自動検査（<code>scripts/secret_scan.py</code>）が、<code>tests/test_connector_oauth.py</code> の21行目あたりにあるその偽の合言葉を「秘密鍵の可能性がある」と1件だけ警告したため、作業者が判断を待って止まっています。</p>
-
-    <h4>決めないとどうなるの</h4>
-    <p>この作業（<code>T-PH7-206</code>）が完了せず、止まったままになります。この決定を待っているほかの作業が具体的に何かは、元の文には書かれていません（ここは分かりません）。</p>
-
-    <h4>選べるやり方</h4>
-    <div class="option-box">
-      <div class="option-title">選択肢 (a)：動作テストの中身は変えずに、秘密情報検査に引っかからないよう調整する</div>
-      <p>たとえば、その文字を検査対象外のテストデータ用ファイルに移すか、許可された例外リスト（allowlist）の仕組みがあればそれを使います。</p>
-      <div class="pros-cons">
-        <div class="pros">
-          <span class="pros-label">よいところ</span>
-          同じ動作テストを保ったまま、秘密情報検査（detect-secrets）の警告をなくせる見込みがあります。
-        </div>
-        <div class="cons">
-          <span class="cons-label">よくないところ</span>
-          元の文には詳しいデメリットは書かれていません（許可された例外リストの仕組みが実際にあるかどうかも、元の文では確認できません）。
-        </div>
-      </div>
-    </div>
-
-    <div class="option-box">
-      <div class="option-title">選択肢 (b)：秘密情報チェックに引っかかるかもしれないと分かったうえで、そのまま進める</div>
-      <div class="pros-cons">
-        <div class="pros">
-          <span class="pros-label">よいところ</span>
-          テストファイルや偽の合言葉の書き方を変えずにそのまま進められます。
-        </div>
-        <div class="cons">
-          <span class="cons-label">よくないところ</span>
-          進行管理役（controller）の秘密情報チェックの関門で、この警告が問題として止められるおそれがあります。
-        </div>
-      </div>
-    </div>
-
-    <h4>決める前に知っておくこと</h4>
-    <ul>
-      <li>動作テスト（計45件）およびコードのチェック・整形（ruff）は、手元の環境ですべて合格しています。</li>
-      <li>秘密情報検査の結果は、今回変更したファイルだけを対象に手元で実行したものです。</li>
-    </ul>
-  </section>
-
-  <section class="card" id="dec-430">
-    <div class="meta">
-      <span class="badge badge-decision">決めてほしいこと</span>
-      <span class="badge">T-PH9-430</span>
-      <span class="badge">phase-9-loop-health</span>
-      <span>2026-11-29 12:19</span>
-    </div>
-    <h3>4. 開発を自動で回す仕組みのテストが壊れて元に戻した件</h3>
-
-    <h4>ひとことで言うと</h4>
-    <div class="summary-box">
-      変更を取り込んだところ開発を自動で回す仕組み自身のテストが失敗して変更を元に戻したため、進行管理役（controller）を壊さずにどう直すかの判断が必要です。
-    </div>
-
-    <h4>いまどうなっているの</h4>
-    <p>ある変更（<code>commit=9df4da51617ed01b2aae8f4cbd9fa297f2084be9</code>）を取り込んだ（マージした）ところ、開発を自動で回す仕組み（<code>jobloop</code>）自身のテスト（<code>tests/test_jobloop.py</code> の1051行目）が、期待した結果と実際の結果が合わないエラー（<code>AssertionError</code>）で失敗しました。そのため、取り込んだ変更は一度元に戻されました（ロールバック）。</p>
-
-    <h4>決めないとどうなるの</h4>
-    <p>進行管理役（<code>jobloop/controller.py</code>）が動く状態を保ったまま直すことができず、この作業（<code>T-PH9-430</code>）が先に進みません。ほかに待っている具体的な作業は、元の文には書かれていません（ここは分かりません）。</p>
-
-    <h4>選べるやり方</h4>
-    <p>選択肢は示されていません。</p>
-
-    <h4>決める前に知っておくこと</h4>
-    <ul>
-      <li>元の文に貼られたエラー記録の最後が途中で切れています（<code>FAILED tests/test_jobloop.py::test_containme</code> まで）。</li>
-      <li>すでに失敗した変更は元に戻されており、次に直すときは進行管理役（controller）が動き続ける状態を保つ必要があります。</li>
-    </ul>
-  </section>
-
-  <h2>第2部：決定に対する「申し送り」（注意点と対策の報告）</h2>
-
-  <section class="card" id="hand-rule">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>1. 申し送りの前提とルール</h3>
-    <p>この第2部は、オーナーに新しい判断を求めるものではありません。すでにオーナーが決めた方針どおりに作るうえで、<strong>「そのやり方だと、こういう弱点や注意点が残ります。代わりに開発側はこの対策を入れます」</strong>という報告です。</p>
-    <ul>
-      <li>ここで決まった項目は、作業計画（<code>PROGRESS.md</code>）のタスクに変えて進めます。決まっていない項目はタスクにしません。</li>
-      <li>申し送りはオーナーの決定をひっくり返すものではありません。開発側が取るおぎない方（補償手段）をはっきり書いているだけなので、もしオーナーから「その対策は要らない」と指示されれば外します。</li>
-    </ul>
-  </section>
-
-  <section class="card" id="hand-ttl">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>2. 通行証の有効期限（TTL）が長いほど、漏れたときの危険時間も長くなること</h3>
-    <p><strong>残る弱点：</strong>ログインや利用の許可証（通行証＝TTL で期限が決まるもの）の有効期限を長くすると、もしその通行証が外に漏れてしまったときに、悪い人に使われ続けてしまう時間も長くなります。</p>
-    <p><strong>開発側の対策：</strong>オーナーの決定どおりに進めますが、弱点をおぎなうため<strong>「あとから通行証を取り消せる仕組み（revoke）」</strong>と<strong>「いつ使われたかの利用履歴の記録」</strong>を必ず入れる方針にします。なお、後から「有効期限を短くしたい」と指示があれば、設定でいつでも変えられます。</p>
-  </section>
-
-  <section class="card" id="hand-lan">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>3. 同じ建物内のネットワーク（LAN）でも安全とは言い切れないこと</h3>
-    <p><strong>残る弱点：</strong>「同じ建物や研究室内のネットワーク（LAN）の中だから攻撃は起きない」という考え方に対して、開発側としては安全とは言い切れないと考えています。LAN の中でも、すでに乗っ取られたパソコン（踏み台）、外から持ち込まれた端末、同じ LAN につながっている別部署の端末などからアクセスされることは起こりうるためです。</p>
-    <p><strong>開発側の対策：</strong>ただし、<strong>どこまでお金や手間（コスト）をかけるかを決めるのはオーナーの役割</strong>なので、大がかりでお互いに確認し合う仕組み（重い相互認証）は入れずに進めます。その代わり、ほとんど費用がかからず効果が高い次の2つだけは入れます。</p>
-    <ol>
-      <li>作業を動かす機械（Runner）を登録するときに使う、1回限りの合言葉</li>
-      <li>利用許可の貸し出し記録（誰のどの利用許可＝lease が、いつ、どの Runner で使われたか）</li>
-    </ol>
-    <p>この2つは、将来もっと厳しい本人確認を入れたくなったときの土台にもなります。</p>
-  </section>
-
-  <section class="card" id="hand-sandbox">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>4. 共有ツールなので、危険なファイルの被害が全員に及ぶおそれがあること</h3>
-    <p><strong>残る弱点：</strong>「危ないデータを読み込ませるのは本人の責任」という考え方は、<strong>被害がその人ひとりの中だけで終わる場合にしか成り立ちません</strong>。Locus はみんなで共有して使う道具なので、悪意のあるファイルが開かれた瞬間、被害がサーバ側（＝全員の資料）に広がってしまうおそれがあります。</p>
-    <p><strong>開発側の対策：</strong>その差を埋めるために、ファイルを隔離された安全な箱（サンドボックス）の中で開く仕組みを取り入れます。この安全な箱があることを前提として、「いろいろなファイルを広く受け付ける」というオーナーの方針どおりに作ります。</p>
-  </section>
-
-  <section class="card" id="hand-slot">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>5. 同時に動かせる枠（スロット）を増やすと、機械の性能を多く使うこと</h3>
-    <p><strong>残る弱点：</strong>同時に動かせる処理の枠（スロット数 N）を増やすと、それに比例してメモリや GPU（画像や計算を高速に処理する部品）の消費量が増えます。実際にいくつまで動かせるかの上限は、このシステムを置く実物のパソコンの性能で決まります。</p>
-    <p><strong>開発側の対策：</strong>そのため、N は設定で変えられる数字のままにしておき、システムを起動するときに実際の機械の性能を測って、上限を超えている場合は警告を出すようにします。</p>
-  </section>
-
-  <section class="card" id="hand-mfa">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>6. 二段階の確認（MFA）をやめた場合の、パスワード漏えい対策</h3>
-    <p><strong>決定の反映と残る弱点：</strong>2026-11-09 の記録では「二段階の確認（MFA＝パスワードに加えてスマホの確認などを使う仕組み）を本番環境では必須にする」と整理されていましたが、今回の回答で「不要」に変わったため、要件 <code>IAM-005</code> の扱いを「実装しない（オーナー判断 2026-11-16）」に改めます。ID とパスワードだけにする場合、<strong>パスワードが外に漏れると、そのまま全員の資料が見られてしまう</strong>という弱点が残ります。</p>
-    <p><strong>開発側の対策：</strong>その代わり、次の4つを標準で入れます。</p>
-    <ul>
-      <li>パスワードの最低限の強さの決まり</li>
-      <li>何回も間違えたときに一時的にログインを止める仕組み</li>
-      <li>アカウント発行時と、管理者がリセットした後の初回ログイン時に、必ずパスワードを変えさせる仕組み（<code>must_rotate</code>。定期的な変更を強制するものではありません）</li>
-      <li>いつ誰がログインしたかを管理者が確認できる履歴</li>
-    </ul>
-  </section>
-
-  <section class="card" id="hand-diagram">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>7. 作図のためにプログラムを動かす機能は、より厳しい安全対策が要ること</h3>
-    <p><strong>残る弱点：</strong>図を作るためにプログラムを動かすやり方（B：コード実行）は、普通のファイルを読み取るだけの処理よりも、危険に一歩踏み込むことになります。ファイルの読み取りは「攻撃者が選んだ<strong>データ</strong>を読む」だけですが、作図は「AI モデルが書いた<strong>命令（プログラム）</strong>をそのまま実行する」ためです。</p>
-    <p><strong>開発側の対策：</strong><code>T-PH6-104</code> で作った隔離の仕組みをそのまま使い回すのではなく、作図専用に次の4つの条件を足したうえで進めます（これらは <code>T-PH6-114</code> の合格条件に入れます）。</p>
-    <ul>
-      <li>実行するのは AI が作ったコードだけにし、利用者の元の資料は「読むだけ（書き換え禁止）」として渡す</li>
-      <li>外に出してよいのは画像1枚と、文字の出力（標準出力）だけに限る</li>
-      <li>インターネットなどのネットワークは遮断する</li>
-      <li>動かしてよい時間とメモリの量は、作図用に別枠で決める</li>
-    </ul>
-  </section>
-
-  <section class="card" id="hand-docs">
-    <div class="meta">
-      <span class="badge badge-report">申し送り（報告）</span>
-      <span class="badge">phase-6-extensions</span>
-    </div>
-    <h3>8. ルール文書と今回の指示に食い違いがあること（書き換えの提案）</h3>
-    <p><strong>起きていること：</strong>いまリポジトリにあるルール文書（<code>CLAUDE.md</code> と <code>AGENTS.md</code>）には、「複数の担当 AI を同時に動かして開発を進める方法（サブエージェント駆動開発・並列エージェント起動）は行わない」とはっきり書かれており、今回の指示と食い違っています。</p>
-    <p><strong>開発側の提案：</strong>このまま食い違いを放っておくと、次に別の担当者が読んだときにどちらが正しいのか分からなくなります。ただし、開発ルール（governance）の文章を書き換えるにはオーナーの承認が必要なため、ここでは勝手に直さず「実態に合わせて両方のファイルを更新すること」を提案するだけにとどめます。</p>
-  </section>
-
+  </article>
 </div>
 </body>
 </html>

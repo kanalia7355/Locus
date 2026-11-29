@@ -214,6 +214,19 @@ each line is a mistake already made.
   it; re-deciding mid-shift is how this happens.** Ticketed as `T-PH9-430` so a
   change whose appeared paths touch none of the job's `allowed_paths` is not
   counted against that job.
+- **A cycle that ends `exit=1` with a traceback has killed a job, and the job
+  may be sitting in `doing` where nothing will ever pick it up.** On 2026-11-29
+  at 13:44 a worker dropped a 0-byte `nul` — a Windows reserved device name —
+  into the main checkout; the containment restore tried to `unlink` it, Windows
+  refused with `WinError 5`, and the whole phase-9 cycle died. `T-PH9-431` was
+  left at `status: doing` with **no outcome line at all**: no stop record, no
+  evacuation directory, nothing for `diagnose` to group. The file stayed, and
+  sixteen minutes later it blocked `T-PH6-143`'s already-`APPROVED` merge as
+  "integration branch is dirty". So when a dispatch has no outcome line, **read
+  the cycle's own end line before concluding anything about the job**, and look
+  for one stranded in `doing` — `stranded()` only ever looks at `review`.
+  Ticketed as `T-PH9-432`; the delete that works, measured, is
+  `os.unlink(r"\\?\" + absolute_path)` where the plain call raises `WinError 5`.
 - **"worker wrote outside its workspace" with only `progress/` in the appeared
   lines** — that is the owner writing a draft while the job ran, not a worker.
   On 2026-11-22 `T-PH6-127` was stopped by
