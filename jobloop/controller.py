@@ -1410,6 +1410,13 @@ class Controller:
                 "verified for this attempt.\n\n"
                 f"marker={self.busy_marker} present={self.operator_busy()}",
             )
+        # A dispatch that ended without a containment deviation breaks the
+        # consecutive-deviation streak. The count is only for deviations that
+        # follow one another; a job that did real work in between has shown it
+        # can be made to run, and carrying the old count forward would let one
+        # more deviation kill it (T-PH9-431).
+        if task.containment_stops:
+            task = self.set_fields(task, containment_stops="0")
         if result.rotate:
             # Neither usage exhaustion (PROTOCOL §5.4) nor a provider outage is a
             # failed attempt: in both the model never received the job. Keeping
@@ -1820,6 +1827,10 @@ class Controller:
             cwd=tree,
             timeout=self.settings.review_timeout,
         )
+        # A review dispatch that ended without a containment deviation also
+        # breaks the streak (T-PH9-431, AC1: "レビューが答えた").
+        if task.containment_stops:
+            task = self.set_fields(task, containment_stops="0")
         if verdict.rotate:
             self.roster.mark_exhausted(reviewer)
             return (

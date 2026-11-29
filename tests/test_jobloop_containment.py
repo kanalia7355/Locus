@@ -1138,3 +1138,141 @@ def test_directory_removal_reports_errors_without_masking_and_foreign_blocks_mer
     dirty_report = controller.commit_progress_records(task)
     assert "foreign" in dirty_report.lower()
     assert "leftover.foreign" in dirty_report
+
+
+def test_containment_streak_resets_on_non_containment_outcome_ac4(tmp_path: Path) -> None:
+    """AC4: 3 deviations -> 1 non-containment outcome -> 1 deviation = count 1, not 4."""
+    from jobloop import tasks as taskmod
+
+    controller, _tasks = _containment_controller(tmp_path)
+
+    for _ in range(3):
+        task = controller.select()
+        assert task is not None
+        outcome = controller.run_job(task)
+        assert outcome.state == "containment-stopped"
+        calls = {"n": 0}
+
+        def dirt(_path: Path, calls=calls) -> str:
+            calls["n"] += 1
+            return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
+
+        controller.dirt = dirt  # type: ignore[assignment]
+
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops") == "3"
+
+    # A non-containment dispatch outcome breaks the streak (AC1: 試行が失敗した).
+    controller.dirt = lambda _path: ""  # type: ignore[assignment]
+    controller.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED, "REPORT\n- nothing", model
+    )
+    task = controller.select()
+    assert task is not None
+    outcome = controller.run_job(task)
+    assert outcome.state == "attempt-failed"
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert reloaded.fields.get("containment_stops", "0") == "0"
+    # Roster-level containment stops for the model must remain untouched.
+    _dispatches, roster_stops = controller.roster.containment_stats("a-free")
+    assert roster_stops == 3
+
+    # The next containment deviation starts a fresh streak at 1, not 4.
+    calls = {"n": 0}
+
+    def dirt_escape(_path: Path, calls=calls) -> str:
+        calls["n"] += 1
+        return "" if calls["n"] == 1 else " M backend/app/service.py 0123456789abcdef\n"
+
+    controller.dirt = dirt_escape  # type: ignore[assignment]
+
+    def slow_dispatch(model, prompt, *, cancel=None, **_):
+        if cancel is not None:
+            cancel.wait(timeout=5)
+        return worker.Result(worker.Ending.TIMEOUT, "", model, ["cancelled"])
+
+    controller.dispatch = slow_dispatch  # type: ignore[assignment]
+    task = controller.select()
+    assert task is not None
+    outcome = controller.run_job(task)
+    reloaded = taskmod.load_phase(controller.settings.phase_directory).tasks[0]
+    assert outcome.state == "containment-stopped"
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
+
+
+def test_containment_streak_resets_when_ready_for_review_and_when_reviewer_replies(
+    tmp_path: Path,
+) -> None:
+    """AC1: streak resets when implementation reaches review and when review replies."""
+    from jobloop import gates as gates_module
+    from jobloop import tasks as taskmod
+    from jobloop.tasks import update_fields
+
+    # Case A: implementation reaches review (waiting for a reviewer because only 1 model)
+    phase_with_task(tmp_path / "case_a")
+    controller_a = controller_for(tmp_path / "case_a", ["impl-only"])
+    ws_a = tmp_path / "ws_a"
+    (ws_a / "backend" / "app").mkdir(parents=True)
+    (ws_a / "backend" / "app" / "service.py").write_text("ok\n", encoding="utf-8")
+    controller_a.workspace = lambda _task: ws_a  # type: ignore[assignment]
+    controller_a.dirt = lambda _path: ""  # type: ignore[assignment]
+    controller_a.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+        worker.Ending.COMPLETED, "REPORT\n- done\n\nSTATUS\n- ready-for-review", model
+    )
+    task_a = taskmod.load_phase(controller_a.settings.phase_directory).tasks[0]
+    update_fields(task_a.path, {"containment_stops": "3"}, timestamp=controller_a.now())
+
+    originals = (
+        gates_module.within_scope,
+        gates_module.run_command,
+        gates_module.python_gates,
+        gates_module.frontend_gates,
+        gates_module.changed_files,
+    )
+    try:
+        gates_module.changed_files = lambda _ws: ["backend/app/service.py"]  # type: ignore[assignment]
+        gates_module.within_scope = lambda names, allowed: gates_module.Gate(  # type: ignore[assignment]
+            "scope", True, True, "ok"
+        )
+        gates_module.run_command = lambda *a, **k: gates_module.Gate("cmd", True, True, "ok")  # type: ignore[assignment]
+        gates_module.python_gates = lambda *a, **k: []  # type: ignore[assignment]
+        gates_module.frontend_gates = lambda *a, **k: []  # type: ignore[assignment]
+
+        selected_a = controller_a.select()
+        assert selected_a is not None
+        outcome_a = controller_a.run_job(selected_a)
+        assert outcome_a.state == "no-reviewer"
+        reloaded_a = taskmod.load_phase(controller_a.settings.phase_directory).tasks[0]
+        assert reloaded_a.status == "review"
+        assert reloaded_a.fields.get("containment_stops") == "0"
+
+        # Case B: resumed review replies (CHANGES REQUIRED) and resets a non-zero count
+        phase_with_task(tmp_path / "case_b", TASK.replace("status: todo", "status: review"))
+        controller_b = controller_for(tmp_path / "case_b", ["impl", "rev"])
+        ws_b = controller_b.settings.workspace_root / "T-JOB-1"
+        (ws_b / "backend" / "app").mkdir(parents=True)
+        (ws_b / "backend" / "app" / "service.py").write_text("ok\n", encoding="utf-8")
+        controller_b.fingerprint = lambda _ws: "fixed-fp"  # type: ignore[assignment]
+        controller_b.untracked = lambda _ws: set()  # type: ignore[assignment]
+        controller_b.dispatch = lambda model, prompt, **_: worker.Result(  # type: ignore[assignment]
+            worker.Ending.COMPLETED, "VERDICT\n- CHANGES REQUIRED\n\nFINDINGS\n- fix x", model
+        )
+        task_b = taskmod.load_phase(controller_b.settings.phase_directory).tasks[0]
+        task_b = update_fields(
+            task_b.path,
+            {"model": "impl", "containment_stops": "2"},
+            timestamp=controller_b.now(),
+        )
+        outcome_b = controller_b.resume(task_b)
+        assert outcome_b.state == "changes-required"
+        reloaded_b = taskmod.load_phase(controller_b.settings.phase_directory).tasks[0]
+        assert reloaded_b.fields.get("containment_stops") == "0"
+    finally:
+        (
+            gates_module.within_scope,
+            gates_module.run_command,
+            gates_module.python_gates,
+            gates_module.frontend_gates,
+            gates_module.changed_files,
+        ) = originals
