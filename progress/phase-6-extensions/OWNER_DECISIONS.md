@@ -3514,3 +3514,22 @@ A  docs/report/PROGRESS_2026-11-29.pdf
 
 濡れ衣そのものを減らす修正は `T-PH9-430` として起票した
 （現れたパスが 1 つも票の許可パスに掛からないなら、その票の逸脱として数えない）。
+
+## T-PH6-143 — review cycle limit reached (2026-11-29T12:46:22+09:00)
+
+**Question**: The reviewer still requires changes, and the review cycle budget is spent (attempts 2/3, review cycles 2/2).
+
+**Context**
+
+r, so valid Python import syntax it cannot parse is silently treated as if no import existed.
+
+  - What is wrong: the scanner only reacts to stripped lines beginning with `import ` or `from `, and takes only the first token of comma-separated import lists; it does not use the AST. Sources using import forms it cannot parse (e.g. parenthesized multi-line imports, semicolon-separated imports) yield an incomplete or empty requirement set, and both the preflight (`_missing_extractor_packages`) and the post-run ModuleNotFoundError check (`_missing_package_from_module_error`) consume that set.
+
+  - Concrete failure scenario: a future/edited `EXTRACTOR_SOURCE` imports a third-party package through an unhandled form. With the default image, the preflight computes `missing` as empty and proceeds; the container runs, the run ends in `ModuleNotFoundError`, the post-run check receives the same empty requirement set and returns `None`, and `_run_docker` falls through to `_interpret(outcome, "docker", DOCKER_GUARANTEES)` — so the failed extraction is returned with strong Docker guarantees and a generic error rather than the fail-safe missing-package refusal the task's AC3 requires.
+
+  - Smallest fix: derive required packages via `ast.parse(source)` and collect top-level names from `ast.Import` / `ast.ImportFrom` nodes, filtering against `sys.stdlib_module_names`.
+
+UNVERIFIED
+- The controller-reported green gates (task-verification: 41 passed; python-lint; python-format; secret-scan) were not re-run in this read-only context and are not independently re-verified here; the AC5 `git diff --numstat` evidence and before/after test counts were not re-confirmed because no state-changing git commands were run per the job's hard rules.
+- Live Docker execution was not performed (the task itself deferred real docker validation to T-PH6-135 and kept §5's "この機では未実証").
+- The new parsing/classification logic and ModuleNotFoundError matching were reviewed by code/test reading, not executed here.
