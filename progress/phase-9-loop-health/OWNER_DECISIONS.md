@@ -1323,6 +1323,24 @@ Auto-merging tests/test_jobloop_containment.py
 CONFLICT (content): Merge conflict in tests/test_jobloop_containment.py
 Automatic merge failed; fix conflicts and then commit the result.
 
+**Answer** (2026-11-29 16:20, orchestrator): **現在の枝の上で書き直させる。古い枝は採らない。**
+
+枝は `648cf91`（13:28）から分かれて **23 コミット遅れ**ており、衝突は
+`tests/test_jobloop_containment.py` である。理由は明白で、13:28 のあとに同じ 2 本を
+書き換えた票が 2 つ合流している: **`T-PH9-430`（15:02、`53225ab`）**と
+**`T-PH9-432`（16:04、`4c7588a`）**。どちらも封じ込めの停止の処理そのものを触っている。
+
+古い枝を丸ごと採ればその 2 票の動きを巻き戻し、58 行の検査の衝突を当番が
+当て推量で解決すれば「その変更が検査を通ったか」という記録の唯一の価値が消える。
+どちらも skill の「してはいけないこと」である。よって**書き直させる。**
+
+仕事は消えていない: ループが `stale/T-PH9-431-1129` → `e291c9b` を残している
+（**本体チェックアウトには無い参照**で、`git -C ../.jobloop-Locus/workspaces/T-PH9-431`
+でのみ見える。当番も最初に本体で探して見つけられなかった）。自分の変更は 69 行
+（`jobloop/controller.py` 11 行、`tests/test_jobloop_containment.py` 58 行）。
+読んでよいが**そのまま当てないこと**を票に書いた。
+`status` は `todo`、`attempts` 0 のまま、受入条件は不変。
+
 ## T-PH9-433 — worker stopped for a decision (2026-11-29T15:50:04+09:00)
 
 **Question**: `tests/test_jobloop.py` is outside `allowed_paths`, but `test_containment_rate_rests_a_model_but_needs_enough_dispatches` (line 216, `assert CONTAINMENT_RATE == 0.5`) and `test_containment_rest_is_readable_in_log_and_diagnose` (lines 1038-1059, which primes 2/5 = 40% stops expecting `a-free` not to rest yet) fail when `CONTAINMENT_RATE` is changed to `0.25`. Should `tests/test_jobloop.py` be added
@@ -1343,3 +1361,27 @@ TEST
 
 STATUS
 needs-owner-decision: `tests/test_jobloop.py` is outside `allowed_paths`, but `test_containment_rate_rests_a_model_but_needs_enough_dispatches` (line 216, `assert CONTAINMENT_RATE == 0.5`) and `test_containment_rest_is_readable_in_log_and_diagnose` (lines 1038-1059, which primes 2/5 = 40% stops expecting `a-free` not to rest yet) fail when `CONTAINMENT_RATE` is changed to `0.25`. Should `tests/test_jobloop.py` be added to `allowed_paths` for this job so those two tests can be updated to match `0.25`?
+
+**Answer** (2026-11-29 16:20, orchestrator): **訊いたのが正しい。`tests/test_jobloop.py` を許可パスに加えた。**
+
+この票の Implementation Details は「あの検査を書き換えないと通らない形になったら、
+書き換えずに止まって当番に訊くこと」と書いていた。**ワーカーはそのとおりにし、
+どの検査のどの行がなぜ落ちるかまで添えてきた。** 勝手に外を書けば逸脱、
+勝手に弱めれば条件 9 違反だった。**この止まり方は正しい。**
+
+指摘は 2 件とも本物で、当番が枝の上で確認した: `tests/test_jobloop.py:216` の
+`assert CONTAINMENT_RATE == 0.5`、および `:1038-1041` の下準備（5 派遣・2 停止 = 40%）が
+0.25 では**下準備の時点で休んでしまう**こと。
+
+**当番の起票の誤りである。** `T-PH9-430` で同じ入れ忘れをして 12:19 に合流が
+巻き戻されており、**3 時間後に同じ失点を繰り返した。** 許可パスを広げるのは
+逸脱の後追い合法化ではなく、狭く引きすぎた scope を公開の場で直すほうである。
+
+直し方も票に書いた: `:216` の錨は「値を変えるな」ではなく「変えるなら意図的にやれ」なので
+**0.25 に打ち直してよい**（`CONTAINMENT_MIN_DISPATCHES == 5` の行は触らない）。
+`:1038-1059` は**派遣そのものが生む 1 回の停止で閾値を越える**形に直し、
+log と `diagnose` の表明を両方残すこと。目安として 20 派遣・4 停止（20%）なら
+派遣の停止で 5/20 = 25% に達する（指示ではなく目安である）。
+
+`status` は `todo`、`attempts` 0 のまま、条件 1〜10 は不変で、**条件 11 を追加**した
+（上の 2 本の主題を変えない）。`jobloop/controller.py` は依然として許可パスの外である。
