@@ -1551,3 +1551,20 @@ pragma か名前の変更のどちらでもよい。(3) 走査されないファ
 （引数なしの走査は全目録を走る）。(4) ゲートを赤のまま進めるのも不可。
 `status` は `todo`、`attempts` 0 のまま、`containment_stops` 2 → **0**（理由は `T-PH9-431`）。
 退避した仕事は `../.jobloop-Locus/escaped/2026-11-29/T-PH7-206/` にあり 1 行も消していない。
+
+## T-PH7-206 — review cycle limit reached (2026-11-29T14:35:11+09:00)
+
+**Question**: The reviewer still requires changes, and the review cycle budget is spent (attempts 2/3, review cycles 2/2).
+
+**Context**
+
+app/connectors/oauth.py:40-60`: the OAuth `state` parameter is accepted and even embedded into the authorize URL, but never validated or bound to any server-side issued value; the `/api/oauth/callback` handler takes `state` and discards it. The authorization-code flow therefore has no state/CSRF binding before `exchange_code` runs. Concrete failing sequence: a callback request carrying a code whose state was not validated against the state issued/stored for that flow is accepted and exchanged. Smallest recommended fix: server-side state issuance and validation at `/api/oauth/start` (e.g., session/state store) with rejection of mismatched or replayed states before the exchange.
+
+- Medium — `backend/app/connectors/oauth.py:159-180`: `revoke_token` never calls `raise_for_status()` on the real (non-destination) HTTP path, so a failed revocation is silently swallowed and the function reports success while the token may remain live. Concrete failing sequence: token endpoint returns an error for the revoke call → exception not raised → token not revoked, no failure surfaced. Smallest recommended fix: add `resp.raise_for_status()` (propagate) in the real-path branch of `revoke_token`.
+
+UNVERIFIED
+- Controller-verified gates (task-verification, python-lint, python-format, secret-scan) were treated as given per reviewer instruction and not re-run; they were not independently re-confirmed in this read-only context.
+- Runtime behaviour of the new endpoints and of the Windows-only DPAPI branches could not be executed here; assessment is source-based only.
+- The frontend callers of `/api/oauth/start` / `/api/oauth/callback` (state generation, session-cookie transmission) fall outside the reviewed diff.
+- The end-to-end refresh-failure → read-denial wiring (AC3) lives in the service/connector read path, which this diff does not change, and was not re-verified here.
+- IPv6 loopback (`[::1]`) redirect targets are not accommodated by the host-parsing logic; behaviour left unverified.
