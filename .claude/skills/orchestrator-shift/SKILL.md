@@ -227,6 +227,26 @@ each line is a mistake already made.
   for one stranded in `doing` — `stranded()` only ever looks at `review`.
   Ticketed as `T-PH9-432`; the delete that works, measured, is
   `os.unlink(r"\\?\" + absolute_path)` where the plain call raises `WinError 5`.
+- **Ruling "redo it on the current branch" does nothing on its own: a
+  conflicted-ahead workspace has to be advanced, and `status: todo` does not do
+  it.** On 2026-11-29 at 16:20 I ruled that `T-PH9-431` should be rewritten on
+  the current branch, set it to `todo`, and wrote into the ticket that "the
+  workspace is re-aligned to the current branch at dispatch time". That sentence
+  is false. `refresh()` (`controller.py:755-786`) deliberately does nothing when
+  the workspace is *ahead* of integration — it records `WORKSPACE NOT REBASED`
+  and returns, because those commits are the job's own work. So the identical
+  escalation came back at 16:52 with the branch grown from 23 to 39 commits
+  behind. The stop record had named the remedy in words both times —
+  **"Preserve and advance the workspace base before retrying"** — and
+  `advance_base()` (`:810`) is that path: its own docstring says it is never
+  called automatically because whether an *unattended* job may abandon a
+  conflicted base is an open owner decision, and that it exists as **the explicit
+  path for the orchestrator**, replacing a hand tag-and-reset, refusing a dirty
+  tree. It preserves HEAD as a `stale/…` tag first, so it is the opposite of
+  taking a stale branch wholesale. No attempt was spent either time — the check
+  runs before the brief is built (`:1133`) — so the cost was two and a half idle
+  hours, not budget. **Read the last sentence of the stop record: when it names
+  an operation, perform it.**
 - **"worker wrote outside its workspace" with only `progress/` in the appeared
   lines** — that is the owner writing a draft while the job ran, not a worker.
   On 2026-11-22 `T-PH6-127` was stopped by
