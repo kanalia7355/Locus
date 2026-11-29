@@ -66,7 +66,10 @@ EXHAUSTION_COOLDOWN_CAP = 24 * 60 * 60
 # rate is measured over dispatches, not over `observations`, because observations
 # count every rest event and a dispatch count is what the denominator means.
 CONTAINMENT_MIN_DISPATCHES = 5
-CONTAINMENT_RATE = 0.5
+# Fleet measurements on 2026-11-29: worst model had 31/97 (32%) containment stops,
+# next worst had 8/63 (13%), others <= 5%. At 0.5 the 32% model was never rested;
+# 0.25 catches it while keeping a 12-point margin above 13%.
+CONTAINMENT_RATE = 0.25
 
 _LATEST_CONTAINMENT_REPORT = ""
 _LAST_PROGRESS_PATH: Path | None = None
