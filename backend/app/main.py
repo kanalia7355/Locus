@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.agents.registry import AgentRegistry
-from app.connectors.oauth import exchange_code_from_redirect, start_oauth
+from app.connectors.oauth import OAuthStateStore, exchange_code_from_redirect, start_oauth
 from app.credentials import save_token
 from app.deployment import (
     is_client_allowed,
@@ -1172,6 +1172,9 @@ def create_app(
         return svc.cancel_delegation(user, request.cookies.get(COOKIE), grant_id)
 
     # ---- OAuth flow (loopback only) ----
+    oauth_states: OAuthStateStore = getattr(svc, "_oauth_state_store", None) or OAuthStateStore()
+    svc._oauth_state_store = oauth_states  # type: ignore[attr-defined]
+
     @app.get("/api/oauth/start")
     def oauth_start(
         request: Request,
@@ -1181,6 +1184,10 @@ def create_app(
     ) -> dict[str, str]:
         """Initiate OAuth 2.0 authorization flow (loopback redirect only)."""
         from ipaddress import ip_address
+
+        allowed_providers = {"gdrive", "box"}
+        if provider not in allowed_providers:
+            fail(400, "unsupported provider")
 
         try:
             ru = redirect_uri
@@ -1199,12 +1206,22 @@ def create_app(
         except Exception:
             fail(400, "invalid redirect_uri")
 
+        # Bind server-issued state to the authenticated user when present so
+        # caller-supplied state is never reused and callback can verify ownership.
+        try:
+            principal = svc.authenticate(request.cookies.get(COOKIE))
+            owner_id = principal.id
+        except HTTPException:
+            owner_id = ""
+        issued_state = oauth_states.issue(user_id=owner_id, provider=provider)
+
         auth_url = start_oauth(
             provider=provider,
             client_id=os.environ.get("LOCUS_OAUTH_CLIENT_ID", "test-client-id"),
             redirect_uri=redirect_uri,
             auth_base_url=os.environ.get("LOCUS_OAUTH_AUTH_BASE", "http://127.0.0.1"),
             scope=scope,
+            state=issued_state,
         )
         return {"authorization_url": auth_url}
 
@@ -1242,6 +1259,10 @@ def create_app(
 
         # Consent is the user's own operation; fail closed before exchange/storage.
         principal = svc.authenticate(request.cookies.get(COOKIE))
+
+        # Verify and consume server-issued CSRF state before exchanging code.
+        if not oauth_states.consume(state=state, user_id=principal.id, provider=provider):
+            fail(400, "invalid or expired oauth state")
 
         tokens = exchange_code_from_redirect(
             code=code,

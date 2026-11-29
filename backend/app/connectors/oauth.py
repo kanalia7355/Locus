@@ -12,9 +12,76 @@ so tests can provide synthetic HTTP responses without real network calls.
 
 from __future__ import annotations
 
+import hashlib
+import secrets
+import threading
+import time
 import urllib.parse
+from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any
+
+_STATE_TTL_SECONDS = 600.0
+_MAX_PENDING_STATES = 1024
+
+
+def _hash_state(state: str) -> str:
+    return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+
+class OAuthStateStore:
+    """Process-local server-issued OAuth CSRF state store (keyed by SHA-256 digest)."""
+
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float = _STATE_TTL_SECONDS,
+        max_entries: int = _MAX_PENDING_STATES,
+    ) -> None:
+        self._ttl_seconds = ttl_seconds
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[str, tuple[str, str, float]] = OrderedDict()
+
+    def _prune_unlocked(self, now: float) -> None:
+        while self._entries:
+            digest, (_user_id, _provider, expires_at) = next(iter(self._entries.items()))
+            if expires_at <= now or len(self._entries) > self._max_entries:
+                self._entries.pop(digest, None)
+            else:
+                break
+
+    def issue(self, *, user_id: str, provider: str) -> str:
+        """Issue a fresh server-generated state bound to (user_id, provider)."""
+        raw_state = secrets.token_urlsafe(32)
+        state_digest = _hash_state(raw_state)
+        now = time.monotonic()
+        with self._lock:
+            self._entries[state_digest] = (user_id, provider, now + self._ttl_seconds)
+            self._prune_unlocked(now)
+        return raw_state
+
+    def consume(self, *, state: str | None, user_id: str, provider: str) -> bool:
+        """Validate and atomically consume state for (user_id, provider)."""
+        if not state or not isinstance(state, str):
+            return False
+        state_digest = _hash_state(state)
+        now = time.monotonic()
+        with self._lock:
+            self._prune_unlocked(now)
+            record = self._entries.get(state_digest)
+            if record is None:
+                return False
+            bound_user_id, bound_provider, expires_at = record
+            if expires_at <= now:
+                self._entries.pop(state_digest, None)
+                return False
+            if not user_id or bound_user_id != user_id or bound_provider != provider:
+                # Burn the state on binding mismatch so a leaked/probed state cannot stay live.
+                self._entries.pop(state_digest, None)
+                return False
+            self._entries.pop(state_digest, None)
+            return True
 
 
 def _build_authorize_url(

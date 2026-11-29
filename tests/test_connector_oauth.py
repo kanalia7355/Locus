@@ -171,10 +171,18 @@ def test_callback_does_not_expose_refresh_token(service, tmp_path, monkeypatch) 
     client = client_for(service)
     with client:
         login(client)
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        issued_state = _state_from_auth_url(start_res.json()["authorization_url"])
         res = client.get(
             "/api/oauth/callback",
             params={
                 "code": "synthetic-code",
+                "state": issued_state,
                 "redirect_uri": "http://127.0.0.1:9876/cb",
                 "provider": "gdrive",
             },
@@ -214,10 +222,18 @@ def test_callback_stores_refresh_token_under_requested_provider(
     client = client_for(service)
     with client:
         login(client)
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "box", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        issued_state = _state_from_auth_url(start_res.json()["authorization_url"])
         res = client.get(
             "/api/oauth/callback",
             params={
                 "code": "synthetic-code",
+                "state": issued_state,
                 "redirect_uri": "http://127.0.0.1:9876/cb",
                 "provider": "box",
             },
@@ -307,3 +323,476 @@ def test_revoke_token_destination_path() -> None:
     assert len(called) == 1
     assert called[0][0] == "POST"
     assert called[0][1] == "http://127.0.0.1/revoke"
+
+
+def _state_from_auth_url(url: str) -> str:
+    from urllib.parse import parse_qs, urlparse
+
+    parsed = urlparse(url)
+    states = parse_qs(parsed.query).get("state", [])
+    assert len(states) == 1 and states[0]
+    return states[0]
+
+
+def test_start_issues_server_state_ignoring_caller_state_and_binds_user_and_provider(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC1: server issues state (ignores caller-supplied state) bound to (user, provider)."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    from app import credentials
+    from app.connectors import oauth as oauth_mod
+
+    dest_calls: list[tuple[str, str, dict]] = []
+
+    def synthetic_dest(method: str, url: str, body: dict) -> dict:
+        dest_calls.append((method, url, body))
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            "expires_in": 3600,
+        }
+
+    real_exchange = oauth_mod.exchange_code_from_redirect
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "exchange_code_from_redirect",
+        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
+    )
+
+    app = create_app(service=service, start_worker=False)
+    alice = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+    bob = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50001))
+    with alice, bob:
+        login(alice, "alice", "02")
+        login(bob, "bob", "03")
+        alice_id = alice.get("/api/auth/me").json()["id"]
+        bob_id = bob.get("/api/auth/me").json()["id"]
+
+        caller_state = "caller-supplied-state-must-not-be-reused"
+        start_res = alice.get(
+            "/api/oauth/start",
+            params={
+                "provider": "gdrive",
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "state": caller_state,
+            },
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        issued_state = _state_from_auth_url(start_res.json()["authorization_url"])
+        assert issued_state != caller_state
+        assert caller_state not in start_res.text
+
+        # Wrong user (bob trying to use alice's issued state) -> rejected before exchange
+        res_wrong_user = bob.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": issued_state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res_wrong_user.status_code == 400
+        assert dest_calls == []
+        assert credentials.get_token(bob_id, "gdrive") is None
+
+        # Wrong provider (alice using gdrive state for box) -> rejected before exchange
+        start_res2 = alice.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        state_gdrive = _state_from_auth_url(start_res2.json()["authorization_url"])
+        res_wrong_provider = alice.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": state_gdrive,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "box",
+            },
+            headers=ORIGIN,
+        )
+        assert res_wrong_provider.status_code == 400
+        assert dest_calls == []
+        assert credentials.get_token(alice_id, "box") is None
+
+        # Valid (user, provider) roundtrip succeeds
+        start_res3 = alice.get(
+            "/api/oauth/start",
+            params={"provider": "box", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        state_box = _state_from_auth_url(start_res3.json()["authorization_url"])
+        res_ok = alice.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": state_box,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "box",
+            },
+            headers=ORIGIN,
+        )
+        assert res_ok.status_code == 200
+        assert len(dest_calls) == 1
+        assert credentials.get_token(alice_id, "box") == "sk-synthetic-01-not-a-real-key"  # noqa: S105
+
+
+def test_callback_rejects_mismatched_state_before_exchange_and_saves_nothing(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC2, AC5: mismatched state is rejected before exchange_code runs and saves no token."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    from app import credentials
+    from app.connectors import oauth as oauth_mod
+
+    dest_calls: list[tuple[str, str, dict]] = []
+
+    def synthetic_dest(method: str, url: str, body: dict) -> dict:
+        dest_calls.append((method, url, body))
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            "expires_in": 3600,
+        }
+
+    real_exchange = oauth_mod.exchange_code_from_redirect
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "exchange_code_from_redirect",
+        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
+    )
+
+    client = client_for(service)
+    with client:
+        login(client)
+        user_id = client.get("/api/auth/me").json()["id"]
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        _ = _state_from_auth_url(start_res.json()["authorization_url"])
+
+        res = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": "mismatched-state-value",
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res.status_code == 400
+        assert dest_calls == []
+        assert credentials.get_token(user_id, "gdrive") is None
+
+
+def test_callback_rejects_replayed_state_before_exchange(service, tmp_path, monkeypatch) -> None:
+    """AC3, AC5: consumed state cannot be used a second time (replay rejected)."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    from app import credentials
+    from app.connectors import oauth as oauth_mod
+
+    dest_calls: list[tuple[str, str, dict]] = []
+
+    def synthetic_dest(method: str, url: str, body: dict) -> dict:
+        dest_calls.append((method, url, body))
+        token_val = (
+            "sk-synthetic-01-not-a-real-key"  # noqa: S105
+            if len(dest_calls) == 1
+            else "sk-synthetic-02-not-a-real-key"  # noqa: S105
+        )
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": token_val,
+            "expires_in": 3600,
+        }
+
+    real_exchange = oauth_mod.exchange_code_from_redirect
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "exchange_code_from_redirect",
+        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
+    )
+
+    client = client_for(service)
+    with client:
+        login(client)
+        user_id = client.get("/api/auth/me").json()["id"]
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        issued_state = _state_from_auth_url(start_res.json()["authorization_url"])
+
+        first = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code-1",
+                "state": issued_state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert first.status_code == 200
+        assert len(dest_calls) == 1
+        assert credentials.get_token(user_id, "gdrive") == "sk-synthetic-01-not-a-real-key"  # noqa: S105
+
+        # Delete first saved token to verify second replay saves nothing at all
+        credentials.delete_token(user_id, "gdrive")
+        assert credentials.get_token(user_id, "gdrive") is None
+
+        replay = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code-2",
+                "state": issued_state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert replay.status_code == 400
+        assert len(dest_calls) == 1
+        assert credentials.get_token(user_id, "gdrive") is None
+
+
+def test_callback_rejects_missing_or_empty_state_before_exchange(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC4, AC5: callback without state (omitted or empty) is rejected before exchange."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    from app import credentials
+    from app.connectors import oauth as oauth_mod
+
+    dest_calls: list[tuple[str, str, dict]] = []
+
+    def synthetic_dest(method: str, url: str, body: dict) -> dict:
+        dest_calls.append((method, url, body))
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            "expires_in": 3600,
+        }
+
+    real_exchange = oauth_mod.exchange_code_from_redirect
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "exchange_code_from_redirect",
+        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
+    )
+
+    client = client_for(service)
+    with client:
+        login(client)
+        user_id = client.get("/api/auth/me").json()["id"]
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+
+        res_omitted = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res_omitted.status_code == 400
+        assert dest_calls == []
+        assert credentials.get_token(user_id, "gdrive") is None
+
+        res_empty = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": "",
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res_empty.status_code == 400
+        assert dest_calls == []
+        assert credentials.get_token(user_id, "gdrive") is None
+
+
+def test_state_value_never_leaks_to_logs_audit_responses_or_exceptions(
+    service, tmp_path, monkeypatch, caplog
+) -> None:
+    """AC6: raw state value must never appear in audit records, logs, responses, or exceptions."""
+    import logging
+
+    caplog.set_level(logging.DEBUG, logger="app")
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    from app.connectors import oauth as oauth_mod
+
+    def synthetic_dest(method: str, url: str, body: dict) -> dict:
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            "expires_in": 3600,
+        }
+
+    real_exchange = oauth_mod.exchange_code_from_redirect
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "exchange_code_from_redirect",
+        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
+    )
+
+    client = client_for(service)
+    with client:
+        login(client)
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        issued_state = _state_from_auth_url(start_res.json()["authorization_url"])
+
+        bad_state = "untrusted-attacker-state-probe-999"
+        res_fail = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": bad_state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res_fail.status_code == 400
+        assert bad_state not in res_fail.text
+        assert issued_state not in res_fail.text
+
+        # Re-issue since failed attempt may or may not have invalidated prior state
+        start_res2 = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        issued_state2 = _state_from_auth_url(start_res2.json()["authorization_url"])
+        res_ok = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": issued_state2,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res_ok.status_code == 200
+        assert issued_state2 not in res_ok.text
+
+        # Verify OAuthStateStore itself never retains raw state values in memory/repr
+        state_store = service._oauth_state_store
+        probe_state = state_store.issue(user_id="probe-user", provider="gdrive")
+        assert probe_state not in repr(state_store._entries)
+
+        with service.db() as db:
+            audit_rows = [dict(r) for r in db.execute("SELECT * FROM audit").fetchall()]
+        audit_dump = repr(audit_rows)
+        app_logs = "\n".join(
+            r.getMessage() for r in caplog.records if r.name == "app" or r.name.startswith("app.")
+        )
+        for s in (issued_state, issued_state2, bad_state, probe_state):
+            assert s not in audit_dump
+            assert s not in app_logs
+
+
+def test_callback_rejects_unsupported_provider(service) -> None:
+    """AC7: provider allowlist (gdrive/box only) remains enforced."""
+    client = client_for(service)
+    with client:
+        login(client)
+        res = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": "any-state",
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "dropbox",
+            },
+            headers=ORIGIN,
+        )
+        assert res.status_code == 400
+
+
+def test_unauthenticated_start_state_cannot_be_consumed_by_authenticated_callback(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC1, AC2: state issued without an authenticated session cannot be consumed after login."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    from app import credentials
+    from app.connectors import oauth as oauth_mod
+
+    dest_calls: list[tuple[str, str, dict]] = []
+
+    def synthetic_dest(method: str, url: str, body: dict) -> dict:
+        dest_calls.append((method, url, body))
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            "expires_in": 3600,
+        }
+
+    real_exchange = oauth_mod.exchange_code_from_redirect
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "exchange_code_from_redirect",
+        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
+    )
+
+    client = client_for(service)
+    with client:
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        unauth_state = _state_from_auth_url(start_res.json()["authorization_url"])
+
+        login(client)
+        user_id = client.get("/api/auth/me").json()["id"]
+        res = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": unauth_state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res.status_code == 400
+        assert dest_calls == []
+        assert credentials.get_token(user_id, "gdrive") is None
