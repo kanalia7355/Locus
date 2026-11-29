@@ -177,4 +177,5 @@ def revoke_token(
     import httpx
 
     with httpx.Client(timeout=30.0) as client:
-        client.post(token_endpoint, data=body)
+        resp = client.post(token_endpoint, data=body)
+        resp.raise_for_status()

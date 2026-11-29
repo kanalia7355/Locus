@@ -227,3 +227,83 @@ def test_callback_stores_refresh_token_under_requested_provider(
         assert saved
         assert saved[0][1] == "box"
         assert saved[0][2] == "sk-synthetic-01-not-a-real-key"  # noqa: S105
+
+
+def test_revoke_token_raises_on_4xx(monkeypatch) -> None:
+    import httpx
+    from app.connectors import oauth
+
+    token_val = "sk-synthetic-02-not-a-real-key"  # noqa: S105
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(400, json={"error": "invalid_token"})
+    )
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=transport))
+
+    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+        oauth.revoke_token(
+            token=token_val,
+            token_endpoint="http://127.0.0.1/revoke",
+            client_id="cid",
+            client_secret=TEST_CLIENT_SECRET,
+        )
+    assert token_val not in str(exc_info.value)
+
+
+def test_revoke_token_raises_on_unreachable(monkeypatch) -> None:
+    import httpx
+    from app.connectors import oauth
+
+    token_val = "sk-synthetic-03-not-a-real-key"  # noqa: S105
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("unreachable", request=request)
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=transport))
+
+    with pytest.raises(httpx.ConnectError) as exc_info:
+        oauth.revoke_token(
+            token=token_val,
+            token_endpoint="http://127.0.0.1/revoke",
+            client_id="cid",
+            client_secret=TEST_CLIENT_SECRET,
+        )
+    assert token_val not in str(exc_info.value)
+
+
+def test_revoke_token_succeeds_on_200(monkeypatch) -> None:
+    import httpx
+    from app.connectors import oauth
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=transport))
+
+    oauth.revoke_token(
+        token="sk-synthetic-04-not-a-real-key",  # noqa: S105
+        token_endpoint="http://127.0.0.1/revoke",
+        client_id="cid",
+        client_secret=TEST_CLIENT_SECRET,
+    )
+
+
+def test_revoke_token_destination_path() -> None:
+    from app.connectors import oauth
+
+    called: list[tuple[str, str, dict]] = []
+
+    def dest(method: str, url: str, body: dict) -> None:
+        called.append((method, url, body))
+
+    oauth.revoke_token(
+        token="sk-synthetic-01-not-a-real-key",  # noqa: S105
+        token_endpoint="http://127.0.0.1/revoke",
+        client_id="cid",
+        client_secret=TEST_CLIENT_SECRET,
+        destination=dest,
+    )
+    assert len(called) == 1
+    assert called[0][0] == "POST"
+    assert called[0][1] == "http://127.0.0.1/revoke"
