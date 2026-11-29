@@ -1611,3 +1611,20 @@ not used for decision (判定に使っていない: progress/ と平易化ペー
  M progress/phase-7-production/tasks/T-PH7-218.md
  M progress/phase-9-loop-health/tasks/T-PH9-431.md
  M progress/phase-9-loop-health/tasks/T-PH9-432.md
+
+**Answer** (2026-11-29 15:41, orchestrator): **止めたのは当番の未コミットの skill ファイルである。`review` に戻す。**
+
+停止記録が名指しした外来パスは `.claude/skills/orchestrator-shift/SKILL.md` の 1 本だけで、
+**当番が 15:36:52 に書き 15:38:40 に commit した**ものである。その 108 秒の窓に
+この票の合流がぶつかった。`progress/` と平易化ページは「判定に使っていない」側に
+正しく並んでおり、**掃かれないのは当番が書くそれ以外のもの**である。
+
+**`.jobloop/orchestrator-busy` は 15:36:43 から立っていたが、役に立たない。**
+印は封じ込めの比較を止めるだけで、「integration branch is dirty」は印を見ていない。
+10:02 の失点（印を立てずに `docs/report/` へ書いた）とは別の経路で、skill に書き足した。
+
+仕事は無事である: 作業場所に `7657b64` が座り、レビュアーは `agy/gemini-4-argon-low`。
+**15:25 に `iceman-free` を休ませた直後の派遣で、agy の系統が逸脱 0 で納めた** ——
+`T-PH9-431` の裁定の読み（原因はモデルである）の裏づけが 1 本増えた。
+`status` を `review` に戻した（`attempts` 0・`review_cycles` 0 は不変。やり直させない）。
+本体の汚れは既に消えているので、`stranded()` が拾って合流を再開する。
