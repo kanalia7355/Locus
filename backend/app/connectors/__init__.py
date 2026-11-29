@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from app.connectors.base import SourceConnector
+from app.connectors.box import BoxSourceConnector
 from app.connectors.gdrive import GoogleDriveSourceConnector
 from app.connectors.smb import SmbSourceConnector
 from app.connectors.synthetic import SyntheticSourceConnector
@@ -13,6 +14,7 @@ CONNECTOR_FACTORIES: dict[str, Callable[[], SourceConnector]] = {
     "synthetic": SyntheticSourceConnector,
     "smb": SmbSourceConnector,
     "gdrive": GoogleDriveSourceConnector,
+    "box": BoxSourceConnector,
 }
 
 

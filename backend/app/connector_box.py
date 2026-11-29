@@ -210,6 +210,8 @@ class BoxConnector:
         self._get_token, self._set_token = _token_store()
         self._now = now
         self._transport = transport
+        self._env_getter: Callable[[], Mapping[str, str]] = lambda: environment
+        self._oauth_source_connector: Any = None
         self._client = httpx.Client(
             transport=transport,
             timeout=REQUEST_TIMEOUT_SECONDS,
@@ -221,6 +223,8 @@ class BoxConnector:
         return f"BoxConnector(source={self.source!r}, configured={self.configured!r})"
 
     def close(self) -> None:
+        if self._oauth_source_connector is not None:
+            self._oauth_source_connector.close()
         self._client.close()
 
     def _record(self, external_id: str, reason: str, detail: str = "") -> None:
@@ -493,3 +497,24 @@ class BoxConnector:
         if response.status_code != 200:
             raise BoxError(f"box download failed with status {response.status_code}")
         return response.content
+
+    def can_read(self, source_id: str, object_id: str, user_id: str) -> bool | None:
+        """Evaluate read permission strictly with ``user_id``'s own OAuth token.
+
+        Enterprise CCG credentials and ``As-User`` delegation are never used as
+        proof of user readability (DATA-008 / T-PH7-204).
+        """
+
+        from app.connectors.box import BoxSourceConnector
+
+        source_connector: BoxSourceConnector | None = self._oauth_source_connector
+        if source_connector is None:
+            source_connector = BoxSourceConnector(
+                source_id=source_id or self.connector_id,
+                folder_id=self.source,
+                env=self._env_getter(),
+                transport=self._transport,
+                now=self._now,
+            )
+            self._oauth_source_connector = source_connector
+        return source_connector.can_read(source_id, object_id, user_id)
