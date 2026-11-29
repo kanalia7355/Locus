@@ -3,6 +3,7 @@
 import asyncio
 import contextvars
 import json
+import os
 import queue
 import threading
 import time
@@ -17,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.agents.registry import AgentRegistry
+from app.connectors.oauth import exchange_code_from_redirect, start_oauth
+from app.credentials import save_token
 from app.deployment import (
     is_client_allowed,
     is_host_allowed,
@@ -1167,5 +1170,91 @@ def create_app(
     @app.delete("/api/admin/delegations/{grant_id}/cancel")
     def cancel_delegation(grant_id: str, request: Request, user: AdminActor) -> dict[str, Any]:
         return svc.cancel_delegation(user, request.cookies.get(COOKIE), grant_id)
+
+    # ---- OAuth flow (loopback only) ----
+    @app.get("/api/oauth/start")
+    def oauth_start(
+        request: Request,
+        provider: str = "gdrive",
+        redirect_uri: str = "http://127.0.0.1:0",
+        scope: str = "",
+    ) -> dict[str, str]:
+        """Initiate OAuth 2.0 authorization flow (loopback redirect only)."""
+        from ipaddress import ip_address
+
+        try:
+            ru = redirect_uri
+            if ru.startswith("http://"):
+                ru2 = ru[7:]
+            elif ru.startswith("https://"):
+                ru2 = ru[8:]
+            else:
+                ru2 = ru
+            host = ru2.split("/")[0].split(":")[0]
+            addr = ip_address(host)
+            if not addr.is_loopback:
+                fail(400, "redirect_uri must be 127.0.0.1 loopback address")
+        except HTTPException:
+            raise
+        except Exception:
+            fail(400, "invalid redirect_uri")
+
+        auth_url = start_oauth(
+            provider=provider,
+            client_id=os.environ.get("LOCUS_OAUTH_CLIENT_ID", "test-client-id"),
+            redirect_uri=redirect_uri,
+            auth_base_url=os.environ.get("LOCUS_OAUTH_AUTH_BASE", "http://127.0.0.1"),
+            scope=scope,
+        )
+        return {"authorization_url": auth_url}
+
+    @app.get("/api/oauth/callback")
+    def oauth_callback(
+        request: Request,
+        code: str,
+        state: str | None = None,
+        redirect_uri: str = "http://127.0.0.1:0",
+        provider: str = "gdrive",
+    ) -> dict[str, Any]:
+        """Handle OAuth loopback callback: exchange code, store refresh token."""
+        from ipaddress import ip_address
+
+        allowed_providers = {"gdrive", "box"}
+        if provider not in allowed_providers:
+            fail(400, "unsupported provider")
+
+        try:
+            ru = redirect_uri
+            if ru.startswith("http://"):
+                ru2 = ru[7:]
+            elif ru.startswith("https://"):
+                ru2 = ru[8:]
+            else:
+                ru2 = ru
+            host = ru2.split("/")[0].split(":")[0]
+            addr = ip_address(host)
+            if not addr.is_loopback:
+                fail(400, "redirect_uri must be 127.0.0.1 loopback address")
+        except HTTPException:
+            raise
+        except Exception:
+            fail(400, "invalid redirect_uri")
+
+        # Consent is the user's own operation; fail closed before exchange/storage.
+        principal = svc.authenticate(request.cookies.get(COOKIE))
+
+        tokens = exchange_code_from_redirect(
+            code=code,
+            redirect_uri=redirect_uri,
+            client_id=os.environ.get("LOCUS_OAUTH_CLIENT_ID", "test-client-id"),
+            client_secret=os.environ.get("LOCUS_OAUTH_CLIENT_SECRET", "test-client-secret"),
+            token_endpoint=os.environ.get("LOCUS_OAUTH_TOKEN_ENDPOINT", "http://127.0.0.1/token"),
+            destination=None,
+        )
+        rt = tokens.get("refresh_token")
+        if rt:
+            save_token(principal.id, provider=provider, refresh_token=rt)
+        # AC2: no token material in API responses.
+        return {"ok": True, "status": "connected"}
 
     return app
