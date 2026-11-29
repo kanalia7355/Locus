@@ -218,6 +218,9 @@ class GoogleDriveConnector:
         self.key_file = Path(text) if text else None
         self.configured = self.key_file is not None
         self._now = now
+        self._transport = transport
+        self._env_getter: Callable[[], Mapping[str, str]] = lambda: environment
+        self._oauth_source_connector: Any = None
         self._client = httpx.Client(
             transport=transport,
             timeout=REQUEST_TIMEOUT_SECONDS,
@@ -231,6 +234,8 @@ class GoogleDriveConnector:
         self._exports: dict[str, str | None] = {}
 
     def close(self) -> None:
+        if self._oauth_source_connector is not None:
+            self._oauth_source_connector.close()
         self._client.close()
 
     def _record(self, external_id: str, reason: str, detail: str = "") -> None:
@@ -418,3 +423,24 @@ class GoogleDriveConnector:
                 f"google drive download failed with status {response.status_code}"
             )
         return response.content
+
+    def can_read(self, source_id: str, object_id: str, user_id: str) -> bool | None:
+        """Evaluate read permission strictly with ``user_id``'s own OAuth token.
+
+        The connector's service-account credential is never used as proof of
+        user readability (DATA-008 / T-PH7-203).
+        """
+
+        from app.connectors.gdrive import GoogleDriveSourceConnector
+
+        source_connector: GoogleDriveSourceConnector | None = self._oauth_source_connector
+        if source_connector is None:
+            source_connector = GoogleDriveSourceConnector(
+                source_id=source_id or self.connector_id,
+                folder_id=self.source,
+                env=self._env_getter(),
+                transport=self._transport,
+                now=self._now,
+            )
+            self._oauth_source_connector = source_connector
+        return source_connector.can_read(source_id, object_id, user_id)
