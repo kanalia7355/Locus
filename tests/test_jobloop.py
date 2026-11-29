@@ -794,18 +794,17 @@ def test_containment_record_omits_absolute_repository_root(tmp_path: Path) -> No
 
     controller.dirt = dirt  # type: ignore[assignment]
     outcome = controller.run_job(controller.select())
-    assert outcome.state == "escalated" and "outside its workspace" in outcome.detail
+    assert outcome.state == "containment-stopped" and "outside its workspace" in outcome.detail
     root = str(controller.settings.repository)
     body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
         encoding="utf-8"
     )
-    decisions = (controller.settings.phase_directory / "OWNER_DECISIONS.md").read_text(
-        encoding="utf-8"
-    )
     for form in {root, root.replace("\\", "/"), root.replace("/", "\\")}:
         assert form not in body, "the job record must not name the checkout"
-        assert form not in decisions, "the owner decision must not name the checkout"
-    assert "marker=.jobloop/orchestrator-busy present=False" in decisions
+    assert "marker=.jobloop/orchestrator-busy present=False" in body
+    reloaded = controller.jobs()[0]
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
 
 
 def test_containment_record_keeps_present_for_both_marker_states(tmp_path: Path) -> None:
@@ -828,11 +827,12 @@ def test_containment_record_keeps_present_for_both_marker_states(tmp_path: Path)
 
     # Marker absent: a real containment stop records present=False.
     outcome = controller.run_job(controller.select())
-    assert outcome.state == "escalated"
-    decisions = (controller.settings.phase_directory / "OWNER_DECISIONS.md").read_text(
+    assert outcome.state == "containment-stopped"
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
         encoding="utf-8"
     )
-    assert "marker=.jobloop/orchestrator-busy present=False" in decisions
+    assert "marker=.jobloop/orchestrator-busy present=False" in body
+    assert controller.jobs()[0].fields.get("containment_stops") == "1"
 
     # Marker present: the comparison is suspended, and the record still says the
     # marker was there.
@@ -972,11 +972,14 @@ def test_a_worker_that_edits_the_main_checkout_is_escalated(tmp_path: Path) -> N
 
     controller.dirt = dirt  # type: ignore[assignment]
     outcome = controller.run_job(controller.select())
-    assert outcome.state == "escalated" and "outside its workspace" in outcome.detail
-    decisions = (controller.settings.phase_directory / "OWNER_DECISIONS.md").read_text(
+    assert outcome.state == "containment-stopped" and "outside its workspace" in outcome.detail
+    body = (controller.settings.phase_directory / "tasks" / "T-JOB-1.md").read_text(
         encoding="utf-8"
     )
-    assert "restore the checkout" in decisions
+    assert "worker wrote outside its workspace" in body
+    reloaded = controller.jobs()[0]
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
 
 
 def test_containment_judgement_still_stops_and_clean_runs_still_pass(tmp_path: Path) -> None:
@@ -1012,8 +1015,11 @@ def test_containment_judgement_still_stops_and_clean_runs_still_pass(tmp_path: P
 
     dirty_controller.dirt = dirty_dirt  # type: ignore[assignment]
     dirty_outcome = dirty_controller.run_job(dirty_controller.select())
-    assert dirty_outcome.state == "escalated"
+    assert dirty_outcome.state == "containment-stopped"
     assert "outside its workspace" in dirty_outcome.detail
+    dirty_task = dirty_controller.jobs()[0]
+    assert dirty_task.status == "todo"
+    assert dirty_task.fields.get("containment_stops") == "1"
 
 
 def test_containment_rest_is_readable_in_log_and_diagnose(tmp_path: Path) -> None:
@@ -1038,8 +1044,11 @@ def test_containment_rest_is_readable_in_log_and_diagnose(tmp_path: Path) -> Non
 
     controller.dirt = dirty_dirt  # type: ignore[assignment]
     outcome = controller.run_job(controller.select())
-    assert outcome.state == "escalated"
+    assert outcome.state == "containment-stopped"
     assert "outside its workspace" in outcome.detail
+    reloaded = controller.jobs()[0]
+    assert reloaded.status == "todo"
+    assert reloaded.fields.get("containment_stops") == "1"
 
     log = (controller.settings.state_directory / "supervisor.log").read_text(encoding="utf-8")
     assert "containment a-free: 3/6 stops/dispatches" in log

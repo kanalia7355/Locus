@@ -21,7 +21,14 @@ from pathlib import Path
 
 from jobloop import gates, prompts, selfrepair, worker
 from jobloop.roster import COOLDOWN_SECONDS, Roster
-from jobloop.tasks import ATTEMPT_LIMIT, REVIEW_CYCLE_LIMIT, Task, load_phase, parse
+from jobloop.tasks import (
+    ATTEMPT_LIMIT,
+    CONTAINMENT_STOP_LIMIT,
+    REVIEW_CYCLE_LIMIT,
+    Task,
+    load_phase,
+    parse,
+)
 
 JST = timezone(timedelta(hours=9))
 GIT = shutil.which("git") or "git"
@@ -491,6 +498,68 @@ class Controller:
             recorded = f"{recorded}\n\n{context.strip()}"
         self.record(task, f"OWNER DECISION REQUESTED ({self.now()})", recorded)
         return Outcome(task.id, "escalated", f"{category}: {question}")
+
+    def containment_deviation(
+        self, task: Task, model: str, moved: list[str], containment_note: str
+    ) -> Outcome:
+        count = task.containment_stops + 1
+        destination = self.escape_destination(task)
+        appeared = "\n".join(f"{line[:2]} {self.changed_path(line)}" for line in moved[:25])
+        detail = (
+            f"model={model}\nworkspace={task.id}\n"
+            f"marker={self.busy_marker} present={self.operator_busy()}\n"
+            f"{containment_note}\n"
+            f"consecutive containment deviations: {count}/{CONTAINMENT_STOP_LIMIT}\n"
+            f"evacuated={destination.as_posix()}\n"
+            f"appeared:\n{appeared}"
+        )
+        task = self.set_fields(task, containment_stops=str(count))
+        if count >= CONTAINMENT_STOP_LIMIT:
+            question = (
+                "The same job stopped on containment deviation "
+                f"{count} times in a row, so dispatch was stopped. "
+                "Inspect the evacuated copy and decide how to proceed before retrying."
+            )
+            self.set_fields(task, status="blocked")
+            self.record(
+                task,
+                f"OWNER DECISION REQUESTED ({self.now()})",
+                f"worker wrote outside its workspace: {question}\n\n{detail}",
+            )
+            file = self.settings.phase_directory / "OWNER_DECISIONS.md"
+            if not file.exists():
+                file.write_text(
+                    "# Owner decisions requested by the job loop\n\n"
+                    "Each entry is a judgement the controller refused to make itself.\n",
+                    encoding="utf-8",
+                )
+            entry = (
+                f"\n## {task.id} — worker wrote outside its workspace ({self.now()})\n\n"
+                f"**Question**: {question}\n\n"
+                f"**Context**\n\n{detail}\n"
+            )
+            with file.open("a", encoding="utf-8") as handle:
+                handle.write(entry)
+            return Outcome(
+                task.id,
+                "escalated",
+                f"worker wrote outside its workspace: {count} consecutive deviations",
+                model=model,
+            )
+        self.set_fields(task, status="todo")
+        self.record(
+            task,
+            f"CONTAINMENT STOP ({self.now()})",
+            f"worker wrote outside its workspace (deviation {count}/{CONTAINMENT_STOP_LIMIT}); "
+            "the job was returned to todo for re-dispatch. No attempt was consumed.\n\n"
+            f"{detail}",
+        )
+        return Outcome(
+            task.id,
+            "containment-stopped",
+            f"worker wrote outside its workspace ({count}/{CONTAINMENT_STOP_LIMIT})",
+            model=model,
+        )
 
     # --- worktrees -----------------------------------------------------------
 
@@ -1036,21 +1105,7 @@ class Controller:
             if containment["rested"]:
                 containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
                 self.note(containment_note)
-            return self.escalate(
-                task,
-                "worker wrote outside its workspace",
-                "The main checkout changed while the job ran, so the session was stopped, the "
-                "escaped files were evacuated, and the checkout was restored. Inspect the "
-                "evacuated copy and restore the checkout before the job is retried.",
-                f"model={model}\nworkspace={task.id}\n"
-                f"marker={self.busy_marker} present={self.operator_busy()}\n"
-                f"{containment_note}\n"
-                f"evacuated={self.escape_destination(task).as_posix()}\n"
-                f"appeared:\n"
-                + "\n".join(
-                    f"{line[:2]} {self.changed_path(line)}" for line in escaped_during[:25]
-                ),
-            )
+            return self.containment_deviation(task, model, escaped_during, containment_note)
 
         after = self.dirt(self.settings.repository)
         # Judge on what *appeared*, not on inequality. An escaping worker leaves
@@ -1093,19 +1148,7 @@ class Controller:
                 if containment["rested"]:
                     containment_note += f" -> rested {COOLDOWN_SECONDS / 3600:.0f}h"
                     self.note(containment_note)
-                return self.escalate(
-                    task,
-                    "worker wrote outside its workspace",
-                    "The main checkout changed while the job ran, so the escaped files were "
-                    "evacuated and the checkout was restored. Inspect the evacuated copy "
-                    "and restore the checkout before the job is retried.",
-                    f"model={model}\nworkspace={task.id}\n"
-                    f"marker={self.busy_marker} present={self.operator_busy()}\n"
-                    f"{containment_note}\n"
-                    f"evacuated={self.escape_destination(task).as_posix()}\n"
-                    f"appeared:\n"
-                    + "\n".join(f"{line[:2]} {self.changed_path(line)}" for line in moved[:25]),
-                )
+                return self.containment_deviation(task, model, moved, containment_note)
 
         if self.operator_busy():
             self.record(
@@ -1710,7 +1753,12 @@ class Controller:
         # `done` is written only once the work is actually in the branch. It used
         # to be set before the merge, so a conflict left a job recorded as done
         # whose change was nowhere.
-        self.set_fields(task, status="done", attempts=str(task.attempts + 1))
+        self.set_fields(
+            task,
+            status="done",
+            attempts=str(task.attempts + 1),
+            containment_stops="0",
+        )
         with suppress(Exception):
             self.roster.mark_delivered(model)
         if self.settings.push:
