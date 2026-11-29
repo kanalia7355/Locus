@@ -246,7 +246,13 @@ each line is a mistake already made.
   taking a stale branch wholesale. No attempt was spent either time — the check
   runs before the brief is built (`:1133`) — so the cost was two and a half idle
   hours, not budget. **Read the last sentence of the stop record: when it names
-  an operation, perform it.**
+  an operation, perform it.** It recurred the same evening at 22:33 for
+  `T-PH9-433`, from the same cause — two phase-9 tickets each appending tests to
+  `tests/test_jobloop_containment.py`, so the second one to finish conflicts —
+  and that stop record does **not** name the operation; it asks only whether the
+  job redoes its work. So the rule is the shape, not the wording: **a
+  conflicted-ahead workspace is advanced by the orchestrator, every time.** Done
+  within 45 minutes of the stop that time rather than two and a half hours.
 - **"worker wrote outside its workspace" with only `progress/` in the appeared
   lines** — that is the owner writing a draft while the job ran, not a worker.
   On 2026-11-22 `T-PH6-127` was stopped by
