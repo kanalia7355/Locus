@@ -1593,3 +1593,21 @@ UNVERIFIED
 `state` の束縛 → **`T-PH7-217`**、失効の失敗 → **`T-PH7-218`**。
 さらに `T-PH7-217` を **`T-PH7-203`（Drive 接続）の依存に加えた** ——
 束縛が入るまで本物の提供者を配線できない。`attempts` 2・`review_cycles` 2 は不変。
+
+## T-PH7-218 — integration branch is dirty (2026-11-29T15:38:23+09:00)
+
+**Question**: The main checkout has uncommitted changes, so the reviewed commit was not merged. Decide how to integrate it.
+
+**Context**
+
+commit=7657b64ce6d6d742eda505472357c1917fafa16b
+foreign (判定に使った未コミットのパス):
+ M .claude/skills/orchestrator-shift/SKILL.md  → どの票の許可パスにも無い
+
+not used for decision (判定に使っていない: progress/ と平易化ページ):
+ M docs/report/OWNER_DECISIONS_PLAIN_GUIDE.html
+ M progress/phase-6-extensions/OWNER_DECISIONS.md
+ M progress/phase-6-extensions/tasks/T-PH6-144.md
+ M progress/phase-7-production/tasks/T-PH7-218.md
+ M progress/phase-9-loop-health/tasks/T-PH9-431.md
+ M progress/phase-9-loop-health/tasks/T-PH9-432.md

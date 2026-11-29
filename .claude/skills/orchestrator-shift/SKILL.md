@@ -408,15 +408,23 @@ attribution, apply only the files you are testing on top. A probe like that is
 two `cp`s and a `git checkout --` afterwards, and it is the difference between
 an attribution and a guess.
 
-**The same rule applies when you turn a review finding into a ticket, not only
-when you rule.** On 2026-11-29 at 14:22 I moved `T-PH6-143`'s approved-with-Low
-finding — "§8 records the `T-PH6-104`-era `test_cmd`" — into `T-PH6-144` without
-once opening the document on the branch. It was already correct there, and had
-been before that job's merge: the finding did not hold. Three free-model attempts
-answered `the worker changed nothing`, which was the right answer each time, and
-the ticket closed with no change of its own. **Read the file the finding names
-before the ticket exists**; a reviewer's line numbers come from a working copy,
-not from the branch.
+**The main checkout's working tree is not the branch either — it may be carrying
+an escaped worker's edit. Read the branch with `git show HEAD:<path>`.** On
+2026-11-29 at 15:29 I checked whether `T-PH6-144`'s finding was real by opening
+`docs/architecture/DOCUMENT_EXTRACTION_BOUNDARY.md` in the main checkout. It
+looked already fixed, so at 15:31 I closed the ticket as my own mistake, wrote
+that the finding "does not hold", and said three `the worker changed nothing`
+attempts had been right. Every part of that was wrong: what I read was the
+worker's **uncommitted** edit, sitting in the main checkout because it had
+escaped its workspace, and `git show HEAD:` showed the stale text still on the
+branch. I had to withdraw the ruling within five minutes. Two compounding
+causes, both mine: I treated "not inside a workspace" as "on the branch", and my
+own busy marker had been up for the three dispatches (`CONTAINMENT UNVERIFIED
+marker=present=True`), so the escape was never evacuated and the job's workspace
+stayed empty — which is why "changed nothing" was recorded and why three
+attempts were spent that containment would otherwise have refunded. **While your
+marker is up the comparison is blind, so a worker's escape looks like an idle
+worker; check `git diff` in the main checkout before you believe either.**
 
 The second half of the same mistake: **read the ticket's own earlier attempts
 before ruling.** `T-PH6-127`'s attempt 2 had reported `42 passed / 0 failed` on
