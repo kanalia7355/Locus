@@ -1439,3 +1439,23 @@ tag は既に同じ commit を指していたため `preserve_stale_commit`（:8
 **なおこの件は、未決の判断「無人の票が自分で衝突した基底を進めてよいか」への
 実測の証拠である。** 当番が手で呼ばなければ票は 2 時間半動かなかった。
 判断そのものはオーナーのものなので、ここでは決めない。
+
+## T-PH9-433 — the merge conflicted (2026-11-29T22:33:51+09:00)
+
+**Question**: The reviewed work no longer applies to the integration branch, so the merge was aborted and nothing was committed. Decide whether the job redoes its work on the current branch.
+
+**Context**
+
+commit=812295739db0170f76386698aaf5223c9142080e
+branch=loop/T-PH9-433-t-ph9-433
+base=e71d991c77caa625afc6ab4a7b6128c7c8ba27d7 (2026-11-29 15:47:15 +0900)
+behind=27 commit(s) behind loop/local-development
+preserved_ref=stale/T-PH9-433-1129
+own_changes (merge-base..HEAD):
+jobloop/roster.py                 |  5 ++++-
+ tests/test_jobloop.py             | 10 +++++-----
+ tests/test_jobloop_containment.py | 40 +++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 49 insertions(+), 6 deletions(-)
+Auto-merging tests/test_jobloop_containment.py
+CONFLICT (content): Merge conflict in tests/test_jobloop_containment.py
+Automatic merge failed; fix conflicts and then commit the result.
