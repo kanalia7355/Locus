@@ -3478,3 +3478,39 @@ appeared:
 この票で逸脱したのと同じモデルである。よって止めずに `todo` へ戻した。
 試行 0/3 のまま、受入条件は変えていない。
 空回りの歯止めは `T-PH9-429` として別に起票した（4 回連続で止める。3 回では止めない）。
+
+## T-PH6-143 — worker wrote outside its workspace (2026-11-29T10:02:56+09:00)
+
+**Question**: The same job stopped on containment deviation 4 times in a row, so dispatch was stopped. Inspect the evacuated copy and decide how to proceed before retrying.
+
+**Context**
+
+model=opencode/iceman-free
+workspace=T-PH6-143
+marker=.jobloop/orchestrator-busy present=False
+containment opencode/iceman-free: 16/68 stops/dispatches
+consecutive containment deviations: 4/4
+evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH6-143
+appeared:
+A  docs/report/PROGRESS_2026-11-29.html
+A  docs/report/PROGRESS_2026-11-29.pdf
+
+**Answer** (2026-11-29 10:18, orchestrator): **4 回目は当番の仕業である。数を 3 に戻して再派遣する。**
+
+10:02:56 の `appeared:` は `docs/report/PROGRESS_2026-11-29.html` と `.pdf` の 2 本で、
+**これはオーナーの依頼で当番が 10:02:44 に置いた進捗報告である**（10:03 に `56b610d` で合流）。
+当番がこの派遣（10:00:54〜10:02:56）のただ中に、`.jobloop/orchestrator-busy` を立てずに
+本体チェックアウトへ書いた。**当番の失点であり、ワーカーの逸脱ではない。**
+
+1〜3 回目は `appeared:` が `M backend/app/sandbox.py` の 1 本だけで、
+**この票の許可パスの中にある。実在の逸脱である。**
+よって `containment_stops` は **0 ではなく 3** に戻した（実際に起きた 3 回を消さない）。
+`status` は `todo`、試行 0/3 のまま、受入条件は変えていない。
+退避した仕事（`sandbox.py` 37856 バイト、`test_sandbox_boundary.py` 33100 バイト）は
+`../.jobloop-Locus/escaped/2026-11-29/T-PH6-143/` に残っており、1 行も消していない。
+
+**ワーカー由来の逸脱が次に 4 回へ達したら、それが「どうにもできない場合」であり、
+オーナーの指示により当番（Opus）が自分で実装する。** 今回はまだその段階ではない。
+
+濡れ衣そのものを減らす修正は `T-PH9-430` として起票した
+（現れたパスが 1 つも票の許可パスに掛からないなら、その票の逸脱として数えない）。

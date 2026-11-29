@@ -201,6 +201,19 @@ each line is a mistake already made.
   workspace refresh had reset away five committed, reviewed changes. The
   worker's account of the tree beat the code's assumption about it.
 
+- **The busy marker is not optional just because you only meant to touch
+  `progress/`.** On 2026-11-29 at 10:02 I wrote a progress report the owner had
+  asked for into `docs/report/`, with no marker set, in the middle of
+  `T-PH6-143`'s dispatch. `commit_progress_records` excludes `progress/` and the
+  regenerated guide page — **not** anything else a shift writes — so the two PDF
+  files were counted as that job's **fourth** consecutive deviation and
+  `T-PH9-429` stopped dispatching it. The job had deviated three times for real;
+  the fourth was mine. I had decided at the top of the shift that no marker was
+  needed because I would only write `progress/`, and did not revisit that when
+  the work changed. **Set the marker at the first write of the shift and leave
+  it; re-deciding mid-shift is how this happens.** Ticketed as `T-PH9-430` so a
+  change whose appeared paths touch none of the job's `allowed_paths` is not
+  counted against that job.
 - **"worker wrote outside its workspace" with only `progress/` in the appeared
   lines** — that is the owner writing a draft while the job ran, not a worker.
   On 2026-11-22 `T-PH6-127` was stopped by
