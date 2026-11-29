@@ -3586,3 +3586,34 @@ clean な木で座っている。合流を止めたのは本体チェックア�
 **受入条件・`attempts` 2/3・`review_cycles` 1 は触っていない。** やり直させない。
 審査が残した Low 1 件（§8 の `test_cmd` の記述が古い）は APPROVED の判断を
 変えないので**この票では直さず**、`T-PH6-144` に移した。
+
+## T-PH6-144 — attempt limit reached (2026-11-29T15:22:53+09:00)
+
+**Question**: Three attempts did not satisfy the acceptance criteria; the job needs a human decision.
+
+**Context**
+
+the worker changed nothing
+
+**Answer** (2026-11-29 15:31, orchestrator): **直すものが無かった。この票は当番の誤りである。**
+
+3 回の試行はすべて `the worker changed nothing` で、**それが正解だった。**
+当番が統合枝（`3ab4785`）の `docs/architecture/DOCUMENT_EXTRACTION_BOUNDARY.md` を
+自分で読んだところ、§8 の `test_cmd` は既に票の指定どおり
+（`tests/test_sandbox_boundary.py tests/test_document_formats.py -q`）で、
+件数も数え方つきで書かれており（23 + 19 = 42）、
+「`test_document_formats.py` を除く」という括弧書きは**文書全体に 1 件も無い**。
+つまり**受入条件 1〜3 はすべて既に満たされている。**
+
+14:00 の `T-PH6-143` の審査が Low として挙げた §8 の記述は、**枝の上には存在しない**。
+合流した `cfca48f` の文書への変更は §4 への 12 行の追記だけで §8 に触れておらず、
+§8 はそれ以前から正しかった。
+
+**当番が 14:22 に、レビュアーの指摘を枝で確かめずに票にした。**
+2026-11-25 の `T-PH6-134`（枝に無い欠陥を直せと命じた票）と同じ型で、
+規則は skill にあったのに起票のときに適用しなかった。
+費用は無料モデルの試行 3 回（15:15〜15:22）で、実装の害は無い。
+skill に「指摘を票にする前に枝で確かめる」を足した。
+
+`status` を `done` にした。条件が満たされた状態が枝の上にあり、やり残しが無い。
+**この票に固有の変更は 1 行も無いことを票に明記した。** `attempts: 3/3` は費用の記録として残す。

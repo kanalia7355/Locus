@@ -1568,3 +1568,28 @@ UNVERIFIED
 - The frontend callers of `/api/oauth/start` / `/api/oauth/callback` (state generation, session-cookie transmission) fall outside the reviewed diff.
 - The end-to-end refresh-failure → read-denial wiring (AC3) lives in the service/connector read path, which this diff does not change, and was not re-verified here.
 - IPv6 loopback (`[::1]`) redirect targets are not accommodated by the host-parsing logic; behaviour left unverified.
+
+**Answer** (2026-11-29 15:25, orchestrator): **E3 を使って合流を決めた。合流は `3ab4785`。**
+
+14:35 のレビュアーの `CHANGES_REQUIRED` は 2 件で、**どちらも受入条件が名指ししていない**:
+(1) OAuth の `state` が検証・束縛されていない（条件 5 は戻り先が `127.0.0.1` のみで、
+`state` には触れていない）、(2) `revoke_token` が失敗を飲み込む（条件 3 は**更新**の
+失敗の扱いで、失効要求の遠隔応答は対象外）。実装者自身も ATTEMPT 2 の Risks で
+「CSRF/state binding is not covered by current ACs」と書いている。
+**1 周目で条件 2 が名指ししていた件（応答に `access_token` が出ていた）は 2 周目で直っている。**
+
+条件 1〜9 がすべて満たされていることは、レビュアーの `UNVERIFIED` を信用せず
+**当番が 15:18〜15:24 に自分で測った**: `test_cmd` が作業場所で 51 passed、
+統合枝でも 51 passed。`pyproject.toml` と `backend/requirements.lock` の
+`git diff --numstat` は**出力なし（0 行）**。変更は 5 本ですべて許可パス内、
+`connector_gdrive.py` / `connector_box.py` は 0 件。条件ごとの対応表は票に書いた。
+
+合流後に**ループ自身の検査も走らせた**（`tests/test_jobloop.py` +
+`tests/test_jobloop_containment.py` で **127 passed**）。`ruff check` /
+`ruff format --check`（226 files）/ 引数なしの秘密走査（0 findings）も green。
+落ちていれば `reset --hard HEAD~1` で巻き戻す手順で測った。
+
+**条件は 1 文字も書き換えていない。指摘は 2 件とも別票に残した**:
+`state` の束縛 → **`T-PH7-217`**、失効の失敗 → **`T-PH7-218`**。
+さらに `T-PH7-217` を **`T-PH7-203`（Drive 接続）の依存に加えた** ——
+束縛が入るまで本物の提供者を配線できない。`attempts` 2・`review_cycles` 2 は不変。

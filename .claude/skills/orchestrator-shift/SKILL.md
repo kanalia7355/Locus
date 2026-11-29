@@ -408,6 +408,16 @@ attribution, apply only the files you are testing on top. A probe like that is
 two `cp`s and a `git checkout --` afterwards, and it is the difference between
 an attribution and a guess.
 
+**The same rule applies when you turn a review finding into a ticket, not only
+when you rule.** On 2026-11-29 at 14:22 I moved `T-PH6-143`'s approved-with-Low
+finding — "§8 records the `T-PH6-104`-era `test_cmd`" — into `T-PH6-144` without
+once opening the document on the branch. It was already correct there, and had
+been before that job's merge: the finding did not hold. Three free-model attempts
+answered `the worker changed nothing`, which was the right answer each time, and
+the ticket closed with no change of its own. **Read the file the finding names
+before the ticket exists**; a reviewer's line numbers come from a working copy,
+not from the branch.
+
 The second half of the same mistake: **read the ticket's own earlier attempts
 before ruling.** `T-PH6-127`'s attempt 2 had reported `42 passed / 0 failed` on
 2026-11-23 and was stopped only by one swept scratch file. That is the single
