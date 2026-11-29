@@ -1459,3 +1459,34 @@ jobloop/roster.py                 |  5 ++++-
 Auto-merging tests/test_jobloop_containment.py
 CONFLICT (content): Merge conflict in tests/test_jobloop_containment.py
 Automatic merge failed; fix conflicts and then commit the result.
+
+**Answer** (2026-11-29 23:20, orchestrator): **現在の枝の上で書き直させる。基底は当番が `advance_base()` で進めた。**
+
+衝突したのは `tests/test_jobloop_containment.py` 1 本だけで、内容の対立ではない。
+**`T-PH9-431` が 22:25 に同じファイルへ 138 行を足して合流した**（`92fc862`）ため、
+`e71d991`（15:47）から分かれていたこの枝は 27 commit 遅れ、
+**双方が同じファイルの末尾に検査を足した**形の衝突になった。
+
+古い枝を丸ごと採れば `T-PH9-431` の合流を巻き戻す。手で解決すれば
+「この変更が検査を通ったか」という記録の価値が消える。どちらも禁じ手である。
+よって書き直させる。
+
+実測（当番が実行した）:
+
+```
+before: HEAD = 8122957   dirt = ''（空）
+preserved_ref = stale/T-PH9-433-1129  ->  8122957
+after:  HEAD = c5c44b5   behind = 0   ahead = 0   branch = loop/T-PH9-433-t-ph9-433
+```
+
+tag は既に同じ commit を指していたため新しい tag は作られず既存の ref が返った。
+**49 行は 1 行も失われていない。** `attempts` は 0/3 のままで、受入条件 1〜11 は不変。
+書き直す中身は小さい（`CONTAINMENT_RATE` 1 行、追加の検査 2 本、既存 2 本の更新）ので、
+票には「`T-PH9-431` が足した検査 2 本と `controller.py` の変更を壊さないこと」を明記した。
+
+**この escalation は今夜 2 件目である**（18:21 の `T-PH9-431`、22:33 のこの票）。
+どちらも phase-9 の 2 票が同じ検査ファイルを触ったことが原因で、
+どちらも裁定だけでは動かず当番が `advance_base()` を呼ぶ必要があった。
+18:21 は気づくまでに 2 時間半かかったが、今回は停止から 45 分で済んでいる。
+**未決の判断「無人の票が自分で衝突した基底を進めてよいか」への 2 件目の実測の証拠である。**
+判断そのものはオーナーのものなので、ここでは決めない。
