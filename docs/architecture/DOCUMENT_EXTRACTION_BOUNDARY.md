@@ -150,9 +150,8 @@ docker 系統の検査は `tests/integration/test_live_docker_boundary.py` と�
 
 - `allowed_paths`: `backend/app/sandbox.py`, `backend/app/service.py`,
   `tests/test_sandbox_boundary.py`, `tests/integration/test_live_sandbox_docker.py`
-- `test_cmd`: `python -m pytest tests/test_sandbox_boundary.py tests/test_api.py -q`
-  （`tests/test_document_formats.py` は `T-PH6-103` が作るファイルなので入れない。
-  形式の表と実行境界は別の関心事で、ここで依存を作る理由が無い。）
+- `test_cmd`: `python -m pytest tests/test_sandbox_boundary.py tests/test_document_formats.py -q`
+  （`def test_` を数えた本数: `tests/test_sandbox_boundary.py` 23 件、`tests/test_document_formats.py` 19 件、計 42 件。）
 - 実際の PDF / Office / 画像 OCR ライブラリは `T-PH6-106`。
   本ジョブは**境界だけ**で、抽出器はテスト用の合成プラグインしか登場しない。
 - `backend/app/main.py` は許可しない（API の追加はこのジョブの仕事ではない）。
