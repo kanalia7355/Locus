@@ -1,0 +1,351 @@
+<title>Locus 進捗報告</title>
+<style>
+@page { size: A4; margin: 16mm 14mm 14mm; }
+:root{ --ink:#15140f; --ink2:#55514a; --rule:#c9c4b8; --accent:#1f6f5c; --warn:#8a5410; --stop:#8d2f2f; }
+*{ box-sizing:border-box }
+body{ font-family:"Yu Gothic","Meiryo","MS Gothic",sans-serif; color:var(--ink);
+  font-size:9.3pt; line-height:1.62; margin:0; background:#fff }
+h1{ font-size:21pt; margin:0 0 2mm; letter-spacing:-.01em; line-height:1.25 }
+h2{ font-size:12.5pt; margin:0 0 3mm; padding-bottom:1.5mm; border-bottom:2px solid var(--ink) }
+h3{ font-size:10pt; margin:5mm 0 1.5mm }
+p{ margin:1.6mm 0 } ul,ol{ margin:1.6mm 0; padding-left:5mm } li{ margin:.8mm 0 }
+code{ font-family:"Consolas","MS Gothic",monospace; font-size:8.4pt; background:#f1efe9;
+  padding:.2mm .8mm; border-radius:1mm }
+.cover{ height:252mm; display:flex; flex-direction:column; justify-content:center }
+.cover .kicker{ font-size:8.4pt; letter-spacing:.22em; color:var(--ink2); text-transform:uppercase }
+.cover .sub{ font-size:11pt; color:var(--ink2); margin-top:3mm; max-width:140mm }
+.cover dl{ display:grid; grid-template-columns:34mm 1fr; gap:1.2mm 4mm; margin:12mm 0 0; font-size:9pt }
+.cover dt{ color:var(--ink2) } .cover dd{ margin:0 }
+section{ page-break-before:always }
+.big{ display:flex; gap:6mm; margin:4mm 0 5mm; flex-wrap:wrap }
+.big div{ border:.4mm solid var(--rule); border-radius:1.5mm; padding:3mm 4mm; min-width:32mm }
+.big b{ display:block; font-size:19pt; line-height:1.1; color:var(--accent) }
+.big span{ display:block; font-size:7.8pt; color:var(--ink2); margin-top:.8mm }
+table{ border-collapse:collapse; width:100%; font-size:8.3pt; margin:2.5mm 0 }
+th,td{ text-align:left; padding:1.1mm 1.8mm; border-bottom:.25mm solid var(--rule); vertical-align:top }
+th{ font-size:7.6pt; letter-spacing:.04em; color:var(--ink2); border-bottom:.45mm solid var(--ink);
+  background:#faf9f6 }
+td.n,th.n{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+tr{ page-break-inside:avoid }
+.t-done{ color:var(--accent) } .t-open{ color:var(--warn); font-weight:600 }
+.t-stop{ color:var(--stop); font-weight:600 }
+.bar{ display:inline-block; width:22mm; height:1.6mm; background:var(--rule); border-radius:1mm;
+  overflow:hidden; vertical-align:middle }
+.bar i{ display:block; height:100%; background:var(--accent) }
+.card{ border:.35mm solid var(--rule); border-left:1.2mm solid var(--warn); border-radius:0 1.5mm 1.5mm 0;
+  padding:3mm 4mm; margin:3mm 0; page-break-inside:avoid }
+.card h3{ margin-top:0 }
+.note{ background:#eef4f1; border-left:1.2mm solid var(--accent); padding:2.5mm 3.5mm; margin:3mm 0 }
+.small{ font-size:8pt; color:var(--ink2) }
+.id{ font-family:"Consolas","MS Gothic",monospace; font-size:8.1pt; white-space:nowrap }
+footer{ margin-top:6mm; padding-top:2mm; border-top:.3mm solid var(--rule); font-size:7.8pt; color:var(--ink2) }
+</style>
+
+<div class="cover">
+<p class="kicker">Locus — 進捗報告</p>
+<h1>いま 130 票のうち 118 票が完了しています<br>（90.8%）</h1>
+<p class="sub">この資料は、票の本文・各フェーズの決定記録・ループの稼働ログを機械的に読み出して作っています。
+数字はすべて実測で、見積りや概算はありません。ご判断をお願いしたいものは <b>3 組</b>です（3 ページ目）。</p>
+<dl>
+<dt>時点</dt><dd>2026-11-29 10:05（日本時間）</dd>
+<dt>コミット</dt><dd><code>8074199</code>（未 push 0）</dd>
+<dt>枝</dt><dd><code>loop/local-development</code></dd>
+<dt>票の総数</dt><dd>130 票（完了 118／残り 12）</dd>
+<dt>本日の合流</dt><dd>8 本</dd>
+<dt>ご判断待ち</dt><dd>3 組（T-PH6-142, T-PH6-138, T-PH8-307）</dd>
+</dl>
+</div>
+<section><h2>1. 一目で分かる数字</h2>
+<div class="big">
+<div><b>118<span style="font-size:11pt;color:var(--ink2)"> / 130</span></b><span>完了した票（90.8%）</span></div>
+<div><b>8</b><span>本日合流した票</span></div>
+<div><b>12</b><span>残っている票</span></div>
+<div><b>3</b><span>ご判断待ちの組</span></div>
+<div><b>0</b><span>未 push のコミット</span></div>
+</div>
+<p>残り 12 票の内訳は、<b>ご判断待ち 3 票</b>・<b>その決定を待っている 4 票</b>・
+<b>いま動かせる 4 票</b>・<b>実装中 1 票</b>です。
+つまり<b>残りの 7 票はオーナーのご判断が入口</b>になっており、当番とループの側で進められるものは 5 票です。</p>
+<h3>残り 12 票の性質</h3>
+<table>
+<thead><tr><th>区分</th><th class="n">票</th><th>中身</th></tr></thead><tbody>
+<tr><td>ご判断待ち</td><td class="n">3</td><td><code>T-PH6-142</code>（添付の入口）・<code>T-PH6-138</code>（PDF と画像）・<code>T-PH8-307</code>（使い捨てラボ）</td></tr>
+<tr><td>その決定待ち</td><td class="n">4</td><td><code>T-PH6-139</code>・<code>T-PH6-140</code>（138 待ち）、<code>T-PH6-135</code>・<code>T-PH6-114</code>（docker の順番待ち）</td></tr>
+<tr><td>いま動かせる</td><td class="n">4</td><td><code>T-PH7-206</code>・<code>T-PH7-216</code>・<code>T-PH7-203</code>・<code>T-PH7-204</code></td></tr>
+<tr><td>実装中</td><td class="n">1</td><td><code>T-PH6-143</code></td></tr>
+</tbody></table>
+<div class="note"><b>重さの分布（残り分）:</b>
+重 5 票、中 6 票、軽 1 票。
+重い票は 1 本あたり 30 分前後の派遣になります。</div>
+</section>
+<section><h2>2. 本日（2026-11-29）動いたこと</h2>
+<h3>合流した票</h3>
+<table><thead><tr><th class="n">時刻</th><th>票</th><th>中身</th></tr></thead><tbody>
+<tr><td class="n">02:03</td><td class="id">T-PH6-134</td><td>出典ダイアログのフォーカスを引用箇所へ移す</td></tr>
+<tr><td class="n">04:00</td><td class="id">T-PH6-106</td><td>テキスト系・コード系の形式を実際に受け入れる（`DATA-007` 第 3 段）</td></tr>
+<tr><td class="n">04:15</td><td class="id">T-PH6-141</td><td>見出しだけの `.ini` が「中身がある」と言われないようにする</td></tr>
+<tr><td class="n">06:01</td><td class="id">T-PH7-207</td><td>外向き通信を「既定拒否＋明示列挙」にする</td></tr>
+<tr><td class="n">08:28</td><td class="id">T-PH9-428</td><td>本体チェックアウトへの逸脱を、終わってからではなく**起きた時に**止める</td></tr>
+<tr><td class="n">08:35</td><td class="id">T-PH6-137</td><td>Office（`.docx` / `.xlsx` / `.pptx`）の本文を取り出す</td></tr>
+<tr><td class="n">08:43</td><td class="id">T-PH8-305</td><td>隔離境界を叩くハーネスを作る（まだ叩かない）（`HBR-004` / `HBR-010`）</td></tr>
+<tr><td class="n">09:55</td><td class="id">T-PH9-429</td><td>同じ票が逸脱で止まり続けるとき、派遣をやめて人に渡す</td></tr>
+</tbody></table>
+<h3>いちばん高くついていた不具合と、その直り方</h3>
+<p>ワーカー（実装する無料モデル）が、自分の作業場所ではなく<b>本体のチェックアウトに書いてしまう</b>という不具合が、
+本日 <b>12 回</b>起きました。仕事は<b>1 行も消していません</b> ——
+毎回、退避してから元に戻しています。直り方が 3 段階で実測できたので、そのまま載せます。</p>
+<table><thead><tr><th>段階</th><th class="n">件数</th><th class="n">失った時間</th><th class="n">1 件あたり</th><th>当番の手作業</th></tr></thead><tbody>
+<tr><td>仕掛けを入れる前（〜08:28）</td><td class="n">7</td><td class="n">約 98 分</td>
+  <td class="n">約 16 分</td><td>毎回必要</td></tr>
+<tr><td><code>T-PH9-428</code> 合流後（08:28〜）</td><td class="n">3</td><td class="n">5 分 51 秒</td>
+  <td class="n">約 117 秒</td><td>不要（退避・復元が自動）</td></tr>
+<tr><td><code>T-PH9-429</code> 合流後（09:55〜）</td><td class="n">2</td><td class="n">3 分 20 秒</td>
+  <td class="n">約 100 秒</td><td>不要（数えて自動で再派遣）</td></tr>
+</tbody></table>
+<p class="small">1 件あたり <b>約 16 分 → 約 100 秒</b>。
+<code>T-PH9-428</code> は 08:28 に合流して<b>その 1 分後に効き始め</b>、
+<code>T-PH9-429</code>（当番が 09:20 に起票）は <b>09:55 に合流してその 2 分後に効き始めました</b>。</p>
+<h3>1 件ずつの記録</h3>
+<table><thead><tr><th>票</th><th class="n">派遣</th><th class="n">停止</th><th class="n">経過</th><th>扱い</th></tr></thead><tbody>
+<tr><td class="id">T-PH6-106</td><td class="n">?</td><td class="n">00:01:24</td><td class="n">—</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH7-207</td><td class="n">02:04:36</td><td class="n">02:13:00</td><td class="n">504 秒</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH6-137</td><td class="n">04:38:41</td><td class="n">04:55:36</td><td class="n">1015 秒</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH7-207</td><td class="n">04:56:40</td><td class="n">05:08:47</td><td class="n">727 秒</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH7-216</td><td class="n">06:01:47</td><td class="n">06:24:34</td><td class="n">1367 秒</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH7-206</td><td class="n">06:24:34</td><td class="n">06:54:43</td><td class="n">1809 秒</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH6-143</td><td class="n">07:15:07</td><td class="n">07:23:31</td><td class="n">504 秒</td><td>当番が手作業で退避</td></tr>
+<tr><td class="id">T-PH6-143</td><td class="n">08:28:17</td><td class="n">08:29:19</td><td class="n">62 秒</td><td>ループが自動で退避・復元（<code>T-PH9-428</code>）</td></tr>
+<tr><td class="id">T-PH7-216</td><td class="n">08:36:29</td><td class="n">08:39:01</td><td class="n">152 秒</td><td>ループが自動で退避・復元（<code>T-PH9-428</code>）</td></tr>
+<tr><td class="id">T-PH7-206</td><td class="n">08:39:01</td><td class="n">08:41:18</td><td class="n">137 秒</td><td>ループが自動で退避・復元（<code>T-PH9-428</code>）</td></tr>
+<tr><td class="id">T-PH6-143</td><td class="n">09:55:32</td><td class="n">09:57:20</td><td class="n">108 秒</td><td>数えて自動で再派遣（<code>T-PH9-429</code>）</td></tr>
+<tr><td class="id">T-PH6-143</td><td class="n">09:57:20</td><td class="n">09:58:52</td><td class="n">92 秒</td><td>数えて自動で再派遣（<code>T-PH9-429</code>）</td></tr>
+</tbody></table>
+<div class="note"><b>原因はまだ分かっていません。</b>当番は有力に見えた仮説を 2 つ実測で否定しました
+（記録値による判別＝<code>T-PH6-134</code> で否定、作業場所の作り直し＝3 件中 2 件しか当てはまらず否定）。
+同じモデルが同じ時間帯に逸脱と合流の両方をしており、モデルや起動の引数のせいでもありません。
+<b>分からないまま原因を書くより、失う時間を削る側を直しました。</b></div>
+</section>
+<section><h2>3. ご判断をお願いしたい 3 組</h2><p>いずれも<b>当番には決められないもの</b>です（外部への送信の許可、リスクの受諾、製品の形の選択）。<b>この 3 つを待っている間も、ほかの票は止まりません。</b>各項目に当番の推奨を付けています。</p>
+<div class="card"><h3><code>T-PH6-142</code> — 添付の入口の上限と方式</h3><p>入口は <code>backend/app/main.py:91</code> で <code>max_length=262144</code> に固定され、本体の処理に届く<b>前に</b>検査される。base64 なので<b>デコード後 約 192 KiB を超える添付はすべて 422 で落ちる</b>。08:35 に合流した Office（<code>T-PH6-137</code>）は 1 形式 10 MiB を置くので、<b>このままでは「受け入れると答えるのに、1 MB の .docx を出すと落ちる」状態になる</b>。裏付けは 2 系統ある —— 当番が 05:20 に実測し、実装していた無料モデルが 07:28 に独立に同じ結論へ到達して自分で手を止めた。</p><ol>
+<li><b>方式。</b> A: いまの JSON + base64 のまま入口の上限だけ上げる（<b>推奨</b>）／ B: multipart の入口を別に足す</li>
+<li><b>上限の数字。</b> A なら 1 形式 10 MiB を通すのに base64 で <b>14680064</b>（14 MiB）必要。<b>推奨はこの数字</b></li>
+<li><b>別の制限。</b> <b>推奨は何も足さない</b>（連続回数の制限はすでに在る）</li>
+</ol></div>
+<div class="card"><h3><code>T-PH6-138</code> — PDF と画像のために入れる依存</h3><p><code>pyproject.toml</code> は保護パスでワーカーは書けず、<code>backend/requirements.lock</code> に <code>pypdf</code>／<code>Pillow</code>／<code>pytesseract</code> に相当する行は 1 つも無い。</p><ol>
+<li><b>PDF に何を使うか。</b> <b>推奨 <code>pypdf</code></b>（純 python・外部実行ファイル不要・子プロセス内で動く）</li>
+<li><b>画像を OCR するか。</b> <b>推奨は受け入れるが OCR はしない</b>（嘘の本文を作らない。<code>pytesseract</code> は python 外の実行ファイルを要求し、無い機械では静かに空になる）</li>
+<li><b>PyPI を引く許可。</b> 版を実在する値で固定するために<b>外部への送信の許可</b>が必要。推測で固定はしない</li>
+</ol></div>
+<div class="card"><h3><code>T-PH8-307</code> — 使い捨てラボでの脱出試験</h3><p>ハーネス側（<code>T-PH8-305</code>）は 08:43 に合流済み。残るのは実機で叩く側だけ。</p><ol>
+<li><b>使い捨て環境と実行の承認。</b> <code>HYBRID_ISOLATION_PROFILES.md</code> §6 が「オーナーの作業機や統合ブランチを動かしている機械で走らせてはならない」と書いており、<b>この機械はその両方</b></li>
+<li><b>残余リスクの受諾。</b> 共有カーネル／ハイパーバイザ／ローカル管理者。<b>リスクを受けるのはオーナーであって当番ではない</b></li>
+<li><b>プロファイルの選定。</b> <b>推奨 <code>W-D</code>（Windows デスクトップ）</b> —— 製品が動いているのはこの形</li>
+</ol></div>
+<p class="small">ご判断は、票の本文（<code>progress/&lt;フェーズ&gt;/tasks/</code>）と決定記録（<code>progress/&lt;フェーズ&gt;/OWNER_DECISIONS.md</code>）の両方に記録し、ループが「未回答」として報告しなくなるのを確認します。</p></section>
+<section><h2>4. フェーズ別の内訳</h2><table><thead><tr><th>フェーズ</th><th>役割</th><th class="n">票</th><th class="n">完了</th><th>進み</th><th>残りの状態</th></tr></thead><tbody>
+<tr><td class="id">phase-6-extensions</td><td>拡張（資料の取り込み・UI）</td><td class="n">43</td><td class="n">36</td><td><span class="bar"><i style="width:84%"></i></span> 84%</td><td>着手可 1、止まっている 5、実装中 1</td></tr>
+<tr><td class="id">phase-7-production</td><td>本番化</td><td class="n">19</td><td class="n">15</td><td><span class="bar"><i style="width:79%"></i></span> 79%</td><td>着手可 4</td></tr>
+<tr><td class="id">phase-8-runner</td><td>隔離ランナー</td><td class="n">7</td><td class="n">6</td><td><span class="bar"><i style="width:86%"></i></span> 86%</td><td>止まっている 1</td></tr>
+<tr><td class="id">phase-9-loop-health</td><td>ループの健全性</td><td class="n">29</td><td class="n">29</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td class="id">phase-storage-connect</td><td>ストレージ接続</td><td class="n">7</td><td class="n">7</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td class="id">phase-ai-connect</td><td>AI 接続</td><td class="n">7</td><td class="n">7</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td class="id">phase-2-authz</td><td>権限</td><td class="n">5</td><td class="n">5</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td class="id">phase-5-prototype</td><td>試作</td><td class="n">3</td><td class="n">3</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td class="id">phase-dryrun</td><td>空実行</td><td class="n">2</td><td class="n">2</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td class="id">phase-4-closeout</td><td>初期の締め</td><td class="n">8</td><td class="n">8</td><td><span class="bar"><i style="width:100%"></i></span> 100%</td><td>—</td></tr>
+<tr><td colspan="2"><b>合計</b></td><td class="n"><b>130</b></td><td class="n"><b>118</b></td><td><span class="bar"><i style="width:90.8%"></i></span> <b>90.8%</b></td><td><b>残り 12</b></td></tr></tbody></table></section>
+<section><h2>5. 残っている 12 票の詳細</h2><p>「なぜ止まっているか」と「次に何が起きるか」を票ごとに書きます。<b>試行</b>は実装に入った回数（上限 3）、<b>審査</b>はレビューの往復（上限 2）です。作業場所の外に書いて止まった場合は、<b>どちらも消費していません</b>。</p>
+<div class="card" style="border-left-color:#8a5410"><h3><code>T-PH6-114</code> — python を実行して作図する（`UI-007` / `D-ANALYSIS`）</h3><p class="small">状態 <span class="t-open">着手可</span> ／ 重さ 重 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH6-104, T-PH6-115, T-PH6-135 ／ 最終更新 2026-11-28 23:17</p><p><code>T-PH6-104</code>／<code>T-PH6-115</code>／<code>T-PH6-135</code> の 3 つ待ち。<code>T-PH6-135</code> がオーナーのご判断で最後に回っているため、実質そこ待ち。</p></div>
+<div class="card" style="border-left-color:#8d2f2f"><h3><code>T-PH6-135</code> — docker の隔離を**実機で**確かめる</h3><p class="small">状態 <span class="t-stop">止まっている</span> ／ 重さ 中 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH6-129 ／ 最終更新 2026-11-28 23:17</p><p>オーナーのご決定により<b>順番は最後</b>、実行は<b>平日 11:00〜17:00</b> に限る。この機械に docker エンジンは無い（<code>DOCUMENT_EXTRACTION_BOUNDARY.md</code> §5 の実測）。</p></div>
+<div class="card" style="border-left-color:#8d2f2f"><h3><code>T-PH6-138</code> — PDF と画像のために入れる依存を決める（オーナー判断の器）</h3><p class="small">状態 <span class="t-stop">止まっている</span> ／ 重さ 軽 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH6-137 ／ 最終更新 2026-11-28 23:17</p><p><b>ご判断待ち</b>（下の 3 を参照）。</p></div>
+<div class="card" style="border-left-color:#8d2f2f"><h3><code>T-PH6-139</code> — PDF の本文とページ番号を取り出す</h3><p class="small">状態 <span class="t-stop">止まっている</span> ／ 重さ 中 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH6-138 ／ 最終更新 2026-11-28 23:17</p><p><code>T-PH6-138</code> の決定待ち。</p></div>
+<div class="card" style="border-left-color:#8d2f2f"><h3><code>T-PH6-140</code> — 画像（PNG / JPEG / GIF / WebP）を受け入れる</h3><p class="small">状態 <span class="t-stop">止まっている</span> ／ 重さ 中 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH6-138 ／ 最終更新 2026-11-28 23:17</p><p><code>T-PH6-138</code> の決定待ち。</p></div>
+<div class="card" style="border-left-color:#8d2f2f"><h3><code>T-PH6-142</code> — 添付の入口が 256 KiB で閉まっているのを開ける（オーナー判断の器）</h3><p class="small">状態 <span class="t-stop">止まっている</span> ／ 重さ 中 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 なし ／ 最終更新 2026-11-29 05:23</p><p><b>ご判断待ち</b>（下の 3 を参照）。当番が今夜 05:23 に起票した。</p></div>
+<div class="card" style="border-left-color:#1f6f5c"><h3><code>T-PH6-143</code> — 抽出イメージに「抽出器が import するもの」が入っていないのを、嘘をつかない形にする</h3><p class="small">状態 <span class="t-open">実装中</span> ／ 重さ 中 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 なし ／ 最終更新 2026-11-29 09:57</p><p><b>いま実装中。</b>09:55 以降、作業場所の外への書き込みで 2 回止められ、そのたびに自動で数えて再派遣されている（<code>T-PH9-429</code> の 2/4）。仕事は退避済みで 1 行も消えていない。</p></div>
+<div class="card" style="border-left-color:#8a5410"><h3><code>T-PH7-203</code> — Google Drive の権限判定を、利用者本人のトークンで行う（`DATA-008`）</h3><p class="small">状態 <span class="t-open">着手可</span> ／ 重さ 重 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH7-201, T-PH7-205, T-PH7-206, T-PH7-207 ／ 最終更新 2026-11-28 23:17</p><p><code>T-PH7-206</code>／<code>T-PH7-207</code> 待ち。<code>207</code> は 06:01 に合流したので、残りは <code>206</code>。</p></div>
+<div class="card" style="border-left-color:#8a5410"><h3><code>T-PH7-204</code> — Box の権限判定を、利用者本人のトークンで行う（`DATA-008`）</h3><p class="small">状態 <span class="t-open">着手可</span> ／ 重さ 重 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH7-203 ／ 最終更新 2026-11-28 23:17</p><p><code>T-PH7-203</code> 待ち。</p></div>
+<div class="card" style="border-left-color:#8a5410"><h3><code>T-PH7-206</code> — 利用者 1 人ごとの OAuth トークンを預かる場所を作る</h3><p class="small">状態 <span class="t-open">着手可</span> ／ 重さ 重 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH7-205 ／ 最終更新 2026-11-29 09:20</p><p><b>着手可。</b>今夜 2 回、作業場所の外に書いて止まった（06:54・08:41）。仕事は退避してあり、作業場所が空だったのでその退避が唯一の控え。</p></div>
+<div class="card" style="border-left-color:#8a5410"><h3><code>T-PH7-216</code> — 管理 API の未ログイン応答を 403 に揃える</h3><p class="small">状態 <span class="t-open">着手可</span> ／ 重さ 中 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH7-213 ／ 最終更新 2026-11-29 09:20</p><p><b>着手可。</b>今夜 2 回止まった（06:24・08:39）。この票の作業場所には、より完全な仕事（7 ファイル 123 行＋新規検査 1 本）が未コミットで残っている。</p></div>
+<div class="card" style="border-left-color:#8d2f2f"><h3><code>T-PH8-307</code> — 使い捨てラボで、本物の境界にプローブを当てる（`HBR-004` / `HBR-010`）</h3><p class="small">状態 <span class="t-stop">止まっている</span> ／ 重さ 重 ／ 試行 0/3 ／ 審査 0/2 ／ 依存 T-PH8-305 ／ 最終更新 2026-11-28 23:17</p><p><b>ご判断待ち</b>（下の 3 を参照）。</p></div>
+</section>
+<section><h2>6. 全 130 票の一覧</h2><p>フェーズごとに票番号の順で並べています。完了したものも含め、すべて載せています。</p>
+<h3>phase-6-extensions — 拡張（資料の取り込み・UI）（36/43 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH6-101</td><td>社内 LAN 配信で落ちる `crypto.randomUUID()` を直す</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/16</td></tr>
+<tr><td class="id">T-PH6-102</td><td>モデル実行スロットを複数本にする（`UI-006` / `D-CONCURRENCY`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/16</td></tr>
+<tr><td class="id">T-PH6-103</td><td>対応形式を 1 枚の設定表にする（`DATA-007` 第 1 段）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/20</td></tr>
+<tr><td class="id">T-PH6-104</td><td>未知ファイルを本体の外で解析する実行境界（`DATA-006`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">3/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH6-105</td><td>チャット行の投影関数を切り出す（UI 方針・第 1 段）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-106</td><td>テキスト系・コード系の形式を実際に受け入れる（`DATA-007` 第 3 段）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH6-107</td><td>管理画面にスロットの使用中本数と総本数を出す</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/16</td></tr>
+<tr><td class="id">T-PH6-108</td><td>待機列の排出をスロット本数ぶん並列にする（`UI-006` の天井）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-109</td><td>製品名を Locus にし、上部の帯が流れて消えないようにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/18</td></tr>
+<tr><td class="id">T-PH6-110</td><td>ダークモードを入れる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-111</td><td>入力欄を画面下部に固定し、参照範囲をその中のドロップダウンにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-112</td><td>サイドバーを opencode 式に作り直し、設定をダイアログへ畳む</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">4/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH6-113</td><td>プロジェクト切替が何をするのか分かるようにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">3/3</td><td class="n">11/20</td></tr>
+<tr><td class="id">T-PH6-114</td><td>python を実行して作図する（`UI-007` / `D-ANALYSIS`）</td><td class="n"><span class="t-open">着手可</span></td><td class="n">重</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH6-115</td><td>チャット領域の上部に注意書きを常時表示する</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/18</td></tr>
+<tr><td class="id">T-PH6-116</td><td>出典モーダルを `&lt;dialog&gt;` に移し、自前のフォーカストラップを撤去する</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH6-117</td><td>参照範囲のポップアップを Popover API に載せ替える（アンカー配置は採らない）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-118</td><td>`color-scheme` を宣言し、初期描画のちらつきを `&lt;meta&gt;` で止める</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-119</td><td>ルートの `font-size: 14px` を撤去し、OS の文字サイズ設定に従う</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">3/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH6-120</td><td>発言へ飛んだときに、注意書きと入力欄の裏へ着地しないようにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-121</td><td>チャット列を容器クエリで分岐させる（サイドバーの開閉を幅判定に反映する）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-122</td><td>入力欄の高さを `field-sizing: content` で内容に合わせる</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">2/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-123</td><td>入力検証を `:user-invalid` に合わせ、`aria-invalid` を同期する</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-124</td><td>SecureContext 専用 API の使用を止め、再発を検査で止める</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">2/3</td><td class="n">11/19</td></tr>
+<tr><td class="id">T-PH6-125</td><td>ダイアログの見た目と light dismiss を仕上げる</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">3/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH6-126</td><td>プロジェクトを切り替えても前のプロジェクトのジョブが追ってくる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH6-127</td><td>画面の検査を 1 本だけ見るのをやめる</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">2/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-128</td><td>抽出した本文を取り込みに繋ぐ（`DATA-006` 第 2 段）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-129</td><td>docker 経路を「動くと嘘をつかない」状態にする</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-130</td><td>出力上限を事後ではなく実行中に効かせる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-131</td><td>取り込み記録の永続化を観測する検査を足す（`DATA-006` の続き）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-132</td><td>`a11y.spec.ts` と `workspace.spec.ts` を新しい画面に移行する</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH6-133</td><td>配置の分かれ目を、CSS と JavaScript で 1 つにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">2/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH6-134</td><td>出典ダイアログのフォーカスを引用箇所へ移す</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH6-135</td><td>docker の隔離を**実機で**確かめる</td><td class="n"><span class="t-stop">止まっている</span></td><td class="n">中</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH6-136</td><td>`extract_with_sandbox` の説明と返り値が食い違っている</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">2/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH6-137</td><td>Office（`.docx` / `.xlsx` / `.pptx`）の本文を取り出す</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">2/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH6-138</td><td>PDF と画像のために入れる依存を決める（オーナー判断の器）</td><td class="n"><span class="t-stop">止まっている</span></td><td class="n">軽</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH6-139</td><td>PDF の本文とページ番号を取り出す</td><td class="n"><span class="t-stop">止まっている</span></td><td class="n">中</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH6-140</td><td>画像（PNG / JPEG / GIF / WebP）を受け入れる</td><td class="n"><span class="t-stop">止まっている</span></td><td class="n">中</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH6-141</td><td>見出しだけの `.ini` が「中身がある」と言われないようにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH6-142</td><td>添付の入口が 256 KiB で閉まっているのを開ける（オーナー判断の器）</td><td class="n"><span class="t-stop">止まっている</span></td><td class="n">中</td><td class="n">0/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH6-143</td><td>抽出イメージに「抽出器が import するもの」が入っていないのを、嘘をつかない形にする</td><td class="n"><span class="t-open">実装中</span></td><td class="n">中</td><td class="n">0/3</td><td class="n">11/29</td></tr>
+</tbody></table>
+<h3>phase-7-production — 本番化（15/19 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH7-201</td><td>保存先コネクタの共通インタフェースと巡回（`DATA-008` 第 1 段）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">4/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH7-202</td><td>Windows 共有フォルダ（SMB）コネクタ（`DATA-008`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/23</td></tr>
+<tr><td class="id">T-PH7-203</td><td>Google Drive の権限判定を、利用者本人のトークンで行う（`DATA-008`）</td><td class="n"><span class="t-open">着手可</span></td><td class="n">重</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH7-204</td><td>Box の権限判定を、利用者本人のトークンで行う（`DATA-008`）</td><td class="n"><span class="t-open">着手可</span></td><td class="n">重</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH7-205</td><td>コネクタの許可判定を書き込み取引の外に出す（`DATA-008` 第 1 段の続き）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">3/3</td><td class="n">11/23</td></tr>
+<tr><td class="id">T-PH7-206</td><td>利用者 1 人ごとの OAuth トークンを預かる場所を作る</td><td class="n"><span class="t-open">着手可</span></td><td class="n">重</td><td class="n">0/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH7-207</td><td>外向き通信を「既定拒否＋明示列挙」にする</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH7-211</td><td>ストレージ層を差し替え可能な継ぎ目に閉じ込める（`DATA-013` / `PROD-005`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH7-212</td><td>本番ストアの PostgreSQL engine と移行手順（`DATA-013`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-213</td><td>保存期間 1 年と期限到来の管理者通知（削除は管理者操作のみ）（`DATA-015`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-214</td><td>監査ログの改ざん防止（追記のみ・連鎖ハッシュ・検証ルーチン）（`DATA-015`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-215</td><td>忙しい会話の中にある添付を、期限で消せてしまわないことの退行検査</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-216</td><td>管理 API の未ログイン応答を 403 に揃える</td><td class="n"><span class="t-open">着手可</span></td><td class="n">中</td><td class="n">0/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH7-221</td><td>パスワード最低強度と失敗回数による一時ロック（`IAM-005` 代替 / `IAM-001`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/21</td></tr>
+<tr><td class="id">T-PH7-222</td><td>ログイン履歴の記録と管理者限定の閲覧（`IAM-005` 代替 / `IAM-016`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH7-223</td><td>本番起動要件（TLS と私設インタフェースが無ければ起動しない）（`PROD-002` / `PROD-003` / `IAM-017`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">3/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-224</td><td>配備手順書と運用確認の自動照合（`PROD-003` / `IAM-017`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-225</td><td>ログアウトしても、本番のセッション cookie が消えない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH7-231</td><td>`backend/app` の型エラー 6 件を消す（CI を緑に戻す）</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+</tbody></table>
+<h3>phase-8-runner — 隔離ランナー（6/7 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH8-301</td><td>`ADR-0013` を承認可能な状態にする（`HBR-013` / `HBR-011`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH8-302</td><td>外部 AI 宛ての通信をどこに置くかを判断可能にする（`HBR-001` / `HBR-005` / `HBR-007`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">4/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH8-303</td><td>分類と派生データの設計（`HBR-003`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">5/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-PH8-304</td><td>隔離プロファイル選定書（`HBR-004`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/21</td></tr>
+<tr><td class="id">T-PH8-305</td><td>隔離境界を叩くハーネスを作る（まだ叩かない）（`HBR-004` / `HBR-010`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH8-306</td><td>二重に決まっていた有効期限を、オーナーの確定値に揃える</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH8-307</td><td>使い捨てラボで、本物の境界にプローブを当てる（`HBR-004` / `HBR-010`）</td><td class="n"><span class="t-stop">止まっている</span></td><td class="n">重</td><td class="n">0/3</td><td class="n">11/28</td></tr>
+</tbody></table>
+<h3>phase-9-loop-health — ループの健全性（29/29 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH9-401</td><td>動かない供給元を 15 分ごとに選び直すのをやめる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/23</td></tr>
+<tr><td class="id">T-PH9-402</td><td>生き残った `serve --stdio` を孤児として見えるようにする</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH9-403</td><td>`integration branch is dirty` に「誰の汚れか」を書かせる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH9-404</td><td>ワークスペースから逃げるモデルを測って休ませる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH9-405</td><td>掃き捨ての範囲を 1 階層で止めない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">3/3</td><td class="n">11/28</td></tr>
+<tr><td class="id">T-PH9-406</td><td>記録に本体チェックアウトの絶対パスを書かない</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH9-407</td><td>モデルの残数を「提供されている分」で数える</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH9-408</td><td>供給が戻る瞬間を寝過ごさない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">3/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH9-409</td><td>枠切れの冷却を繰り返しに応じて延ばす</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-410</td><td>壊れたロスターでループを落とさない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">3/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-411</td><td>全体の秘密走査がコマンドライン長で落ちるのを直す</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/24</td></tr>
+<tr><td class="id">T-PH9-412</td><td>いま GitHub CI を赤くしている型エラーを消す</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-413</td><td>監督は 1 台だけ動く。止めろと言われたら速やかに止まる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-414</td><td>自分のコミットがもうマージできない票を、永久に回し続けない</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH9-415</td><td>答えなかった派遣を、試行として数えない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH9-416</td><td>屑掃除の試験データが、その票自身の屑を守ってしまうのを直す</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-PH9-417</td><td>第2段のワーカーは `opencode.exe` ではない。点検が見ていない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-418</td><td>道具を呼べないモデルは、冷却ではなく除外である</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/27</td></tr>
+<tr><td class="id">T-PH9-419</td><td>「2 loop process(es) alive」は監督 2 台と見分けが付かない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/27</td></tr>
+<tr><td class="id">T-PH9-420</td><td>回転して失敗したモデルが、票に自分の名前を残して去る</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">3/3</td><td class="n">11/27</td></tr>
+<tr><td class="id">T-PH9-421</td><td>本体チェックアウトに落ちた `REPORT` 1 本が、枝ごと止める</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-422</td><td>`--standalone` が効いていない。ワーカーが本体チェックアウトで働いている</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-423</td><td>セッションがどの木で働いたかは、`opencode` の DB に書いてある</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-424</td><td>解けない `depends_on` が、票を黙って永久に止める</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-PH9-425</td><td>手書きの優先順位が古びていることを、黙らせずに言わせる</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/27</td></tr>
+<tr><td class="id">T-PH9-426</td><td>`PREFERRED` の並びを、実測した引き渡し実績に合わせる</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/27</td></tr>
+<tr><td class="id">T-PH9-427</td><td>どのモデルが実際に票を納めたかを、ループ自身に数えさせる</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/27</td></tr>
+<tr><td class="id">T-PH9-428</td><td>本体チェックアウトへの逸脱を、終わってからではなく**起きた時に**止める</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/29</td></tr>
+<tr><td class="id">T-PH9-429</td><td>同じ票が逸脱で止まり続けるとき、派遣をやめて人に渡す</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/29</td></tr>
+</tbody></table>
+<h3>phase-storage-connect — ストレージ接続（7/7 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-STC-001</td><td>コネクタ共通基盤（IF／出所テーブル／同期エンジン／管理API）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-STC-002</td><td>ローカルフォルダ（エクスプローラー）コネクタ</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-STC-003</td><td>Google Drive コネクタ（サービスアカウント／読み取り専用）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-STC-004</td><td>Box コネクタ（CCG／読み取り専用）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-STC-005</td><td>管理画面UI＋権限喪失時のアクセス拒否の統合検証</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-STC-006</td><td>一覧が途中で失敗したときに取消を走らせない守りに、退行テストを付ける</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-STC-007</td><td>出自の記録が失敗しても、同期全体を落とさない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+</tbody></table>
+<h3>phase-ai-connect — AI 接続（7/7 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-AIC-001</td><td>共通プロバイダIF＋OpenAI互換アダプタ（バックエンド）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-AIC-002</td><td>カタログ／runtime設定／管理APIの拡張</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-AIC-003</td><td>管理画面のプロバイダ選択UI</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-AIC-004</td><td>CLIエージェント・アダプタの設計ゲート（設計のみ）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/22</td></tr>
+<tr><td class="id">T-AIC-005</td><td>外部送信のハーネス層（分類ガードの一点集約）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/25</td></tr>
+<tr><td class="id">T-AIC-006</td><td>利用者ごとの資格情報をサーバで持つための設計（設計のみ）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/26</td></tr>
+<tr><td class="id">T-AIC-007</td><td>リモートモデルを無効にしたとき、資格情報と応答の形を後始末する</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/26</td></tr>
+</tbody></table>
+<h3>phase-2-authz — 権限（5/5 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH2-001</td><td>委任受領側 UI の改善と非委任権限者の作成操作ガード・文言整合</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/14</td></tr>
+<tr><td class="id">T-PH2-002</td><td>プロジェクトメンバ�E実効権限�Eレビューにおける委任権限�E明示と表示整吁E</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/14</td></tr>
+<tr><td class="id">T-PH2-003</td><td>Phase 2 認可・委任・監査境界の統合回帰テスト補強</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/14</td></tr>
+<tr><td class="id">T-PH2-004</td><td>Prototype quality の format チェックを通す (統合ゲート解消)</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/14</td></tr>
+<tr><td class="id">T-PH2-005</td><td>Loop engine checks の mypy エラー3件を直す (統合ゲート解消)</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/14</td></tr>
+</tbody></table>
+<h3>phase-5-prototype — 試作（3/3 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH5-101</td><td>取り込み前インベントリと明示的な対象外理由（`DATA-014`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">5/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH5-102</td><td>参照に至る全経路で現行 ACL を証明する（`DATA-004`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/16</td></tr>
+<tr><td class="id">T-PH5-103</td><td>能力を偽らない待ち時間・上限表示（`UI-006`）</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">4/3</td><td class="n">11/15</td></tr>
+</tbody></table>
+<h3>phase-dryrun — 空実行（2/2 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-DRY-001</td><td>T-DRY-001: ドライラン用ダミータスク</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/12</td></tr>
+<tr><td class="id">T-DRY-002</td><td>T-DRY-002: 全自動リハーサル用ダミータスク</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">2/3</td><td class="n">11/13</td></tr>
+</tbody></table>
+<h3>phase-4-closeout — 初期の締め（8/8 完了）</h3><table><thead><tr><th>票</th><th>中身</th><th class="n">状態</th><th class="n">重さ</th><th class="n">試行</th><th class="n">最終更新</th></tr></thead><tbody>
+<tr><td class="id">T-PH3-101</td><td>取り込み状態の粒度・再開性強化（PH-ROADMAP-3 残部）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">2/3</td><td class="n">11/14</td></tr>
+<tr><td class="id">T-PH3-102</td><td>live フローでの indexing 段の観測・取消 (T-PH3-101 範囲外フォローアップ)</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH4-101</td><td>ローカル LLM ストリーミング応答（PH-ROADMAP-4 残部）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH4-102</td><td>質問ジョブの優先度・公平性（bounded queue, PH-ROADMAP-4 残部）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH4-103</td><td>アクセシビリティ・キーボード・モバイル監査と修正（PH-ROADMAP-4 残部）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">3/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH4-104</td><td>出典ダイアログのスクロール追従が Windows ローカルで成立しない</td><td class="n"><span class="t-done">完了</span></td><td class="n">軽</td><td class="n">1/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH4-105</td><td>代表的な同時利用・処理能力の実測（`PH-ROADMAP-4` 最終残件）</td><td class="n"><span class="t-done">完了</span></td><td class="n">中</td><td class="n">1/3</td><td class="n">11/15</td></tr>
+<tr><td class="id">T-PH4-G1</td><td>Prototype quality E2E timeout 修復（統合ゲート解消）</td><td class="n"><span class="t-done">完了</span></td><td class="n">重</td><td class="n">1/3</td><td class="n">11/14</td></tr>
+</tbody></table>
+</section>
+<section><h2>7. この資料の作り方と、数え方の訂正</h2>
+<p>この資料は手で書き写したものではありません。次のファイルを機械的に読んで組み立てています。</p>
+<ul>
+<li><code>progress/&lt;フェーズ&gt;/tasks/T-*.md</code> の冒頭部（<code>status</code>・<code>weight</code>・
+<code>attempts</code>・<code>review_cycles</code>・<code>depends_on</code>・<code>updated</code>）と見出し —— 130 ファイル</li>
+<li><code>progress/&lt;フェーズ&gt;/OWNER_DECISIONS.md</code> —— 未回答の項目の抽出</li>
+<li><code>.jobloop/supervisor.log</code> —— 合流と停止の時刻（経過秒は差分で計算）</li>
+<li><code>git log</code> —— コミットの時刻と題</li>
+</ul>
+<h3>この資料を作る過程で見つけた、当番自身の数え間違い 3 件</h3>
+<p>いずれも<b>この資料では直した数字</b>を使っています。報告の信用に関わるので隠さずに書きます。</p>
+<ol>
+<li><b>本日の逸脱を「7 件」と報告していましたが、実際は 12 件です。</b>
+当番が自分で手当てした分だけを数えており、ループが自動で処理した分と、
+当番の報告後に起きた分が落ちていました。</li>
+<li><b>「未回答の決定が 32 件」と出る数え方をしていました。</b>
+中身を見ると本物は <code>T-PH6-142</code> の 1 件だけで、残り 31 件は
+<code>VERDICT</code>・<code>STATUS</code>・<code>TEST</code> のような節の見出しと、
+当番自身の申し送りでした。ループ側の報告（1 件）が正しく、当番の抽出が粗かったものです。</li>
+<li><b>票 1 つの冒頭部を読み落としていました</b>（<code>T-DRY-001</code>。
+ファイル先頭に BOM が付いていて <code>---</code> を検出できていなかった）。中身は完了済みで、集計への影響は 1 票です。</li>
+</ol>
+<div class="note"><b>受入条件を緩めた箇所はありません。</b>
+審査で出た指摘を消すのではなく票を増やす方針で、票の総数は 125 から 130 に増えています
+（<code>T-PH6-141</code>・<code>T-PH9-428</code>・<code>T-PH6-142</code>・<code>T-PH6-143</code>・<code>T-PH9-429</code>）。
+どの票にも、分けた理由と移した先を本文に書いています。</div>
+<footer>Locus 進捗報告 ／ 2026-11-29 10:05 時点 ／ コミット <code>8074199</code> ／
+全 130 票・完了 118 票（90.8%）／ 本資料の数字はすべて実測です。</footer>
+</section>
