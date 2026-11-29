@@ -280,7 +280,7 @@ def test_audit_chain_migration_backfills_and_is_idempotent(tmp_path: Path) -> No
 
 def test_audit_integrity_endpoint_requires_system_admin(service: Service) -> None:
     anon = client_for(service)
-    assert anon.get("/api/admin/audit/integrity").status_code == 401
+    assert anon.get("/api/admin/audit/integrity").status_code == 403
 
     user = client_for(service)
     login(user)

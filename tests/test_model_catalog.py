@@ -42,7 +42,7 @@ def test_explicit_sources_and_system_admin_authorization(service: Service, tmp_p
     catalog = ModelCatalog({"test-root": root}, transport=httpx.MockTransport(ollama))
     admin, member = client(service, catalog), client(service, catalog)
     request = {"sources": ["ollama", "test-root"]}
-    assert admin.post("/api/admin/models/discover", headers=ORIGIN, json=request).status_code == 401
+    assert admin.post("/api/admin/models/discover", headers=ORIGIN, json=request).status_code == 403
     login(member)
     assert member.get("/api/admin/models/sources").status_code == 403
     assert (

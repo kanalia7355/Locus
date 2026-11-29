@@ -907,11 +907,9 @@ class Service:
     ) -> Json:
         with self.db() as db:
             # Bind authorization to the live session inside the serialized creation transaction.
-            current = self._authenticate(db, session_token)
+            current = self._authenticate_system_admin(db, session_token)
             if current.id != actor.id:
                 fail(401, "ログインしてください")
-            if not current.system_admin:
-                fail(403, "管理権限が必要です")
             self._limit("admin-provision:" + current.id, 10)
             # Generate a temporary password that meets the strength rules:
             # 14-128 chars, 3+ of 4 character types, no user ID substring,
@@ -1013,9 +1011,7 @@ class Service:
         ):
             fail(422, "プロジェクトID・組織ID・名称を確認してください")
         with self.db() as db:
-            actor = self._authenticate(db, token)
-            if not actor.system_admin:
-                fail(403, "管理権限が必要です")
+            actor = self._authenticate_system_admin(db, token)
             self._limit("admin-project:" + actor.id, 10)
             try:
                 db.execute("INSERT INTO projects VALUES (?,?,?)", (project_id, org_id, name))
@@ -1735,17 +1731,13 @@ class Service:
         self, token: str | None, project_id: str, user_id: str, role: str
     ) -> Json:
         with self.db() as db:
-            actor = self._authenticate(db, token)
-            if not actor.system_admin:
-                fail(403, "管理権限が必要です")
+            actor = self._authenticate_system_admin(db, token)
             self._limit("admin-project-member:" + actor.id, 30)
             return self._project_member_mutation(db, actor, project_id, user_id, role)
 
     def remove_project_member(self, token: str | None, project_id: str, user_id: str) -> None:
         with self.db() as db:
-            actor = self._authenticate(db, token)
-            if not actor.system_admin:
-                fail(403, "管理権限が必要です")
+            actor = self._authenticate_system_admin(db, token)
             self._limit("admin-project-member:" + actor.id, 30)
             self._project_member_mutation(db, actor, project_id, user_id, None)
 
@@ -2585,7 +2577,7 @@ class Service:
         ):
             fail(422, "委任する権限を確認してください")
         with self.db() as db:
-            current = self._authenticate(db, session_token)
+            current = self._authenticate_admin_path(db, session_token)
             if current.id != actor.id:
                 fail(401, "ログインしてください")
             self._limit("delegation-create:" + current.id, 20)
@@ -2799,7 +2791,7 @@ class Service:
         event_type: str,
     ) -> Json:
         with self.db() as db:
-            current = self._authenticate(db, session_token)
+            current = self._authenticate_admin_path(db, session_token)
             if current.id != actor.id:
                 fail(401, "ログインしてください")
             self._limit("delegation-end:" + current.id, 30)
@@ -2839,7 +2831,7 @@ class Service:
 
     def delegation_options(self, actor: Principal, session_token: str | None) -> Json:
         with self.db() as db:
-            current = self._authenticate(db, session_token)
+            current = self._authenticate_admin_path(db, session_token)
             if current.id != actor.id:
                 fail(401, "ログインしてください")
             self._limit("delegation-options:" + current.id, 60)
@@ -2880,7 +2872,7 @@ class Service:
 
     def delegations(self, actor: Principal, session_token: str | None) -> list[Json]:
         with self.db() as db:
-            current = self._authenticate(db, session_token)
+            current = self._authenticate_admin_path(db, session_token)
             if current.id != actor.id:
                 fail(401, "ログインしてください")
             self._limit("delegation-list:" + current.id, 60)
@@ -4717,9 +4709,7 @@ class Service:
     def set_user_enabled(self, token: str | None, user_id: str, enabled: bool) -> Json:
         with self.db() as db:
             # Bind authorization to a live session inside the serialized mutation transaction.
-            actor = self._authenticate(db, token)
-            if not actor.system_admin:
-                fail(403, "管理権限が必要です")
+            actor = self._authenticate_system_admin(db, token)
             self._limit("account-toggle:" + actor.id, 30)
             user = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
             if not user:
@@ -4752,6 +4742,17 @@ class Service:
             fail(503, "現在時刻を検証できないため保存期間判定を停止しました")
         return float(now)
 
+    def _authenticate_admin_path(self, db: StorageConnection, token: str | None) -> Principal:
+        """Authenticate for /api/admin/* paths: unauthenticated becomes 403."""
+        if not token:
+            fail(403, "管理権限が必要です")
+        try:
+            return self._authenticate(db, token)
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                fail(403, "管理権限が必要です")
+            raise
+
     def _authenticate_system_admin(self, db: StorageConnection, token: str | None) -> Principal:
         if not token:
             fail(403, "管理権限が必要です")
@@ -4782,7 +4783,7 @@ class Service:
                         fail(403, "管理権限が必要です")
                     actor_id = actor.id
                 else:
-                    actor_id = "system"
+                    fail(403, "管理権限が必要です")
                 resolved = days() if callable(days) else days
                 if (
                     isinstance(resolved, bool)
