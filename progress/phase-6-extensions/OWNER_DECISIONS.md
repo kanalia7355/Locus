@@ -3468,3 +3468,13 @@ containment opencode/iceman-free: 10/60 stops/dispatches
 evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH6-143
 appeared:
  M tests/test_sandbox_boundary.py
+
+**Answer** (2026-11-29 09:20, orchestrator): **再派遣する。退避と復元は `T-PH9-428` が自分で済ませており、当番は中身を確かめた。**
+
+08:28:17 派遣 → 08:29:19 停止（62 秒）  現れたのは tests/test_sandbox_boundary.py の 1 本。退避先は `../.jobloop-Locus/escaped/2026-11-29/T-PH6-143/tests/test_sandbox_boundary.py` で、実体がある。
+`marker=orchestrator-busy present=False`、当番はこの派遣中に 1 行も書いていない。
+**逸脱は決定的ではない** —— 今夜、2 回逸脱したあと 3 回目で合流した票が 2 本ある
+（`T-PH7-207`・`T-PH6-137`）。しかも `T-PH6-137` を 08:35 に納めたのは、
+この票で逸脱したのと同じモデルである。よって止めずに `todo` へ戻した。
+試行 0/3 のまま、受入条件は変えていない。
+空回りの歯止めは `T-PH9-429` として別に起票した（4 回連続で止める。3 回では止めない）。

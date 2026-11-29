@@ -1475,6 +1475,16 @@ evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH7-216
 appeared:
  M backend/app/main.py
 
+**Answer** (2026-11-29 09:20, orchestrator): **再派遣する。退避と復元は `T-PH9-428` が自分で済ませており、当番は中身を確かめた。**
+
+08:36:29 派遣 → 08:39:01 停止（152 秒）  現れたのは backend/app/main.py の 1 本。退避先は `../.jobloop-Locus/escaped/2026-11-29/T-PH7-216/backend/app/main.py` で、実体がある。
+`marker=orchestrator-busy present=False`、当番はこの派遣中に 1 行も書いていない。
+**逸脱は決定的ではない** —— 今夜、2 回逸脱したあと 3 回目で合流した票が 2 本ある
+（`T-PH7-207`・`T-PH6-137`）。しかも `T-PH6-137` を 08:35 に納めたのは、
+この票で逸脱したのと同じモデルである。よって止めずに `todo` へ戻した。
+試行 0/3 のまま、受入条件は変えていない。
+空回りの歯止めは `T-PH9-429` として別に起票した（4 回連続で止める。3 回では止めない）。
+
 ## T-PH7-206 — worker wrote outside its workspace (2026-11-29T08:41:18+09:00)
 
 **Question**: The main checkout changed while the job ran, so the session was stopped, the escaped files were evacuated, and the checkout was restored. Inspect the evacuated copy and restore the checkout before the job is retried.
@@ -1488,3 +1498,13 @@ containment opencode/iceman-free: 12/63 stops/dispatches
 evacuated=C:/Users/hirot/.jobloop-Locus/escaped/2026-11-29/T-PH7-206
 appeared:
 ?? backend/app/credentials.py
+
+**Answer** (2026-11-29 09:20, orchestrator): **再派遣する。退避と復元は `T-PH9-428` が自分で済ませており、当番は中身を確かめた。**
+
+08:39:01 派遣 → 08:41:18 停止（137 秒）  現れたのは backend/app/credentials.py の 1 本。退避先は `../.jobloop-Locus/escaped/2026-11-29/T-PH7-206/backend/app/credentials.py` で、実体がある。
+`marker=orchestrator-busy present=False`、当番はこの派遣中に 1 行も書いていない。
+**逸脱は決定的ではない** —— 今夜、2 回逸脱したあと 3 回目で合流した票が 2 本ある
+（`T-PH7-207`・`T-PH6-137`）。しかも `T-PH6-137` を 08:35 に納めたのは、
+この票で逸脱したのと同じモデルである。よって止めずに `todo` へ戻した。
+試行 0/3 のまま、受入条件は変えていない。
+空回りの歯止めは `T-PH9-429` として別に起票した（4 回連続で止める。3 回では止めない）。
