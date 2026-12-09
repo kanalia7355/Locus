@@ -3399,6 +3399,12 @@ B multipart の入口を別に足す）、(2) 上限の数字（A なら 10 MiB 
 あの票の許可パスでは直せない（`backend/app/main.py` が入っていない）。
 この決定を待っている間、ほかの票は止まらない。
 
+**Answer** (2026-12-04 10:40 / 2026-12-09 追補確定, オーナー): **方式 A（14,680,064 文字）+ アップロード経路の HTTP ミドルウェア上限 15 MB 引き上げ（他 API の 300 KB 制限は維持）+ 実 HTTP 10 MiB 通過テスト必須。**
+
+1. **未コミット変更の処理（2026-12-09 解決）**: 12/03 の出所不明未コミット 3 本（`backend/app/credentials.py`, `jobloop/controller.py`, `tests/test_jobloop_containment.py`）は `../.jobloop-Locus/escaped/2026-12-09/owner-cleanup-1203/` へ退避したうえで `git checkout --` により破棄し、ツリーを綺麗にした。
+2. **入口上限（`T-PH6-142`）**: 方式 A（JSON + Base64 で `Upload.content` を `14_680_064` 文字へ拡張）に加え、敵対的レビューで判明した `backend/app/main.py:365` の HTTP ミドルウェア `300_000` バイト制限もアップロード経路（`POST /api/documents`）のみ `15_000_000` バイト相当へ引き上げ、実 HTTP リクエストで 10 MiB ペイロードが 413 にも 422 にもならず通ることをテストで証明する（他 API の 300 KB 制限は維持）。`T-PH6-142` を `status: todo` に解禁した。
+3. **全形式 10 MiB 統一（`T-PH6-145`）**: `T-PH6-142` 合流後に `T-PH6-145`（`depends_on: T-PH6-142`）で `backend/app/formats.py` の全形式を `10485760`（10 MiB）に揃える。
+
 ## T-PH6-143 — worker wrote outside its workspace (2026-11-29T07:23:31+09:00)
 
 **Question**: The main checkout changed while the job ran, so this work is unreviewable. Inspect and restore the checkout before the job is retried.
@@ -3640,3 +3646,15 @@ skill に「指摘を票にする前に枝で確かめる」を足した。
 よって `status` を `todo`、`attempts` を **3 → 0** に戻した（予算の施しではなく、
 当番の印が消費させた分の復元である）。受入条件は不変。
 検査済みの退避先から書き直せば、変更は 5 行である。
+
+## オーナー裁定 — `T-PH6-138 / 139 / 140`・修理優先順序・`T-PH6-135 / 114`（2026-12-09T20:19:00+09:00）
+
+**Answer** (2026-12-09, オーナー):
+
+1. **PDF・画像対応（`T-PH6-138` / `139` / `140`）**:
+   - PDF は **`pypdf`**、画像は **`Pillow` + `pytesseract` で OCR** を行う（外部 `tesseract` バイナリ未導入時の明示エラー必須、静かに空文字を返すことは禁止）。
+   - PyPI 照会通信を許可。当番が PyPI で実在最新安定版（`pypdf==7.3.1`, `Pillow==13.0.0`, `pytesseract==0.3.13`）を実測し、`.venv` 導入・`pip check` 検証のうえ保護パス `pyproject.toml` と `backend/requirements.lock` に固定して `T-PH6-138` を `done` とした。
+   - `T-PH6-139`（PDF 10 MiB + ページ番号抽出）と `T-PH6-140`（画像 5 形式 10 MiB + 子プロセス OCR + `tesseract` 未導入時明示エラー）を `status: todo` に解禁し、`formats.py` / `sandbox.py` の合流競合を避けるため `T-PH6-142 -> T-PH6-145 -> T-PH6-139 -> T-PH6-140` の直列順とした。
+2. **敵対的レビュー指摘の優先修理と実機テスト順序**:
+   - 完了扱いフェーズの未配線・不整合 4 領域（① `mypy` 型エラー解消と `jobloop/gates.py` への `mypy` ゲート追加、② 外部モデル送信への `Harness` 配線・送信先 allowlist 強制と利用者別暗号化 API キー保管 `user_provider_credentials` 実装、③ 設定画面「保存先」タブへの `ConnectorSettings` と OAuth 同意導線の組み込み、④ `credentials.py` / `oauth.py` の排他ロック・破損保護・`/api/oauth/start` 認証必須化・プロバイダ別 Client ID・egress 検査）を優先起票して先に修理する。
+   - `T-PH6-135`（Docker 実機検証）と `T-PH6-114`（Python 作図：**Docker 隔離必須・ホスト `subprocess` フォールバック禁止**）は、上記修理および通常実装票の完了後に、**平日 11:00〜17:00（JST）**の時間枠でのみ実施する（それまで `T-PH6-135` は `blocked` を維持）。
