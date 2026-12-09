@@ -1490,3 +1490,20 @@ tag は既に同じ commit を指していたため新しい tag は作られず
 18:21 は気づくまでに 2 時間半かかったが、今回は停止から 45 分で済んでいる。
 **未決の判断「無人の票が自分で衝突した基底を進めてよいか」への 2 件目の実測の証拠である。**
 判断そのものはオーナーのものなので、ここでは決めない。
+
+## T-PH9-434 — worker stopped for a decision (2026-12-09T21:09:59+09:00)
+
+**Question**: The controller that enforces this job's gates (the separate checkout <repository>, running its own unpatched jobloop/gates.py) binds only the first bare "python" in test_cmd, so "python -m pytest …" runs under the PATH Python 3.10.6 and fails at collection with "ImportError: cannot import name 'StrEnum'" (exit 2; reproduced and matching .jobloop/supervisor.log), while the same command pass
+
+**Context**
+
+_frontend"` → `2 passed, 108 deselected`.
+- `.venv/Scripts/python.exe -m ruff check backend tests scripts jobloop` → `All checks passed!` (exit 0).
+- `.venv/Scripts/python.exe -m ruff format --check backend tests scripts jobloop` → `228 files already formatted` (exit 0).
+- `.venv/Scripts/python.exe scripts/secret_scan.py backend/app/credentials.py backend/app/local_model.py backend/app/main.py backend/app/provider_openai_compatible.py jobloop/gates.py tests/test_jobloop.py` → `Offline secret scan: 0 findings` (exit 0).
+- Regression: `.venv/Scripts/python.exe -m pytest tests/test_api.py tests/test_model_catalog.py tests/test_model_slots.py tests/unit/test_main_integration.py tests/unit/test_main_github_backend.py -q` → `107 passed, 2 skipped` (the skips are the pre-existing Windows "cannot create synthetic symlinks" limitation).
+- `python -m mypy backend/app jobloop` (bare PATH 3.10.6, honest probe) → `Found 1 error in 1 file` (`storage_postgres.py:861 unused-ignore`, outside `allowed_paths`), exit 1.
+- `git diff --check` → exit 0; `git status --porcelain` lists only the six `allowed_paths` files.
+
+STATUS
+needs-owner-decision: The controller that enforces this job's gates (the separate checkout <repository>, running its own unpatched jobloop/gates.py) binds only the first bare "python" in test_cmd, so "python -m pytest …" runs under the PATH Python 3.10.6 and fails at collection with "ImportError: cannot import name 'StrEnum'" (exit 2; reproduced and matching .jobloop/supervisor.log), while the same command passes 163 tests when both interpreters are bound to the controller venv. The fix is already in this workspace's jobloop/gates.py, but a harness change only takes effect once the controller's checkout has it and a new cycle starts. Should the orchestrator apply that with_interpreter change to the controller's checkout and restart the supervisor before resuming T-PH9-434, or should the ticket's test_cmd be amended — and if amended, to exactly which command?
