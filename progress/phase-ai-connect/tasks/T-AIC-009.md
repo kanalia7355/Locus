@@ -1,17 +1,18 @@
 ---
 id: T-AIC-009
 phase: phase-ai-connect
-status: review
+status: done
 assignee: opencode
 model: opencode/iceman-free
 weight: heavy
-updated: 2026-12-12T18:42:34+09:00
-attempts: 0
+updated: 2026-12-12T18:44:22+09:00
+attempts: 1
 depends_on: T-AIC-008
 allowed_paths: backend/app/main.py, backend/app/harness.py, backend/app/model_catalog.py, backend/app/provider_openai_compatible.py, backend/app/provider_credentials.py, tests/test_harness_egress.py, tests/test_provider_openai_compatible.py, tests/test_model_catalog.py, tests/test_user_provider_credentials.py
 test_cmd: python -m pytest tests/test_harness_egress.py tests/test_provider_openai_compatible.py tests/test_model_catalog.py tests/test_user_provider_credentials.py tests/test_local_model.py tests/test_hbr_egress_boundary.py -q
 reviewer: opencode/nemotron-3.5-lightning-free
 review_cycles: 0
+containment_stops: 0
 ---
 
 # Task `T-AIC-009`: 外部モデル送信への `Harness` 配線・送信先 allowlist（`is_outbound_allowed`）強制・利用者別暗号化鍵による実行解決
