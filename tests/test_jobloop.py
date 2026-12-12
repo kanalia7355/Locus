@@ -606,6 +606,22 @@ def test_a_bare_python_is_bound_to_the_controllers_own_interpreter() -> None:
         assert gates.with_interpreter(command, "P") == command
 
 
+def test_a_chained_command_binds_every_bare_python_not_only_the_first() -> None:
+    # `test_cmd` chains mypy and pytest with `&&`. Binding only the leading
+    # interpreter left the second `python` to PATH, so on a machine whose PATH
+    # Python is 3.10 the pytest half died on `from enum import StrEnum` while
+    # mypy had already passed — the gate failed for the environment, not the
+    # change.
+    bound = gates.with_interpreter(
+        "python -m mypy backend/app jobloop && python -m pytest tests -q",
+        r"C:\x\.venv\python.exe",
+    )
+    assert bound == (
+        r'"C:\x\.venv\python.exe" -m mypy backend/app jobloop '
+        r'&& "C:\x\.venv\python.exe" -m pytest tests -q'
+    )
+
+
 def test_a_frontend_job_is_typechecked_and_a_backend_job_is_not(tmp_path: Path) -> None:
     # `vitest` transpiles without typechecking, so a frontend job whose only gate
     # is its test command can land a type error with every check green.
@@ -1515,6 +1531,29 @@ def test_the_secret_scan_gate_asks_about_this_change_only(tmp_path: Path) -> Non
     assert Path(script).is_file(), script
     assert str(tmp_path) not in script, "the instrument must not come from the workspace"
     assert secret[secret.index("--root") + 1] == str(tmp_path), secret
+
+
+def test_a_python_change_is_typechecked_and_a_frontend_change_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `scripts/verify.py` checked types, but `python_gates` did not, so nine
+    # `mypy --strict` errors in `backend/app` merged while every gate was green.
+    import jobloop.gates as module
+
+    seen: list[tuple[str, list[str]]] = []
+
+    def record(name: str, argv: list[str], **_: object) -> gates.Gate:
+        seen.append((name, argv))
+        return gates.Gate(name, True, True, "")
+
+    monkeypatch.setattr(module, "run_argv", record)
+    module.python_gates(tmp_path, ["backend/app/service.py"], python="python", timeout=5)
+    typed = [(name, argv) for name, argv in seen if name == "python-types"]
+    seen.clear()
+    module.python_gates(tmp_path, ["frontend/src/App.tsx"], python="python", timeout=5)
+    untyped = [(name, argv) for name, argv in seen if name == "python-types"]
+    assert typed == [("python-types", ["python", "-m", "mypy", "backend/app", "jobloop"])], typed
+    assert untyped == [], "a frontend-only change must not run the python type gate"
 
 
 def test_scratch_is_swept_before_a_worker_can_trip_over_it(tmp_path: Path) -> None:

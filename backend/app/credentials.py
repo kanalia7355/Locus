@@ -16,7 +16,10 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from cryptography.fernet import Fernet
 
 _LOG = logging.getLogger(__name__)
 
@@ -150,7 +153,7 @@ def _fernet_key_path(store_path: Path) -> Path:
     return store_path.with_name(store_path.stem + ".key")
 
 
-def _get_fernet(store_path: Path):
+def _get_fernet(store_path: Path) -> Fernet:
     try:
         from cryptography.fernet import Fernet
     except Exception as e:

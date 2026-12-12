@@ -62,6 +62,9 @@ class OpenAICompatibleModel:
         self.version = 0
         self.timeout_seconds = 30
         self.registered: dict[str, str] = {}
+        self.registered_sources: dict[str, str] = {}
+        self._base_url: str | None = None
+        self._api_key: str | None = None
 
     def configure(
         self,

@@ -27,6 +27,7 @@ from app.deployment import (
 )
 from app.local_model import LocalModel
 from app.model_catalog import ModelCatalog
+from app.provider_openai_compatible import OpenAICompatibleModel
 from app.scanner import scanner_from_environment
 from app.service import (
     MAX_NAME_LENGTH,
@@ -228,7 +229,7 @@ def create_app(
     start_worker: bool = True,
     model_catalog: ModelCatalog | None = None,
     local_model: LocalModel | None = None,
-    remote_model: Any | None = None,
+    remote_model: OpenAICompatibleModel | None = None,
 ) -> FastAPI:
     deployment = load_deployment_config()
     try:
@@ -242,12 +243,10 @@ def create_app(
     )
     catalog = model_catalog or ModelCatalog()
     runtime = local_model or LocalModel()
-    from app.provider_openai_compatible import OpenAICompatibleModel
-
     remote_runtime = remote_model or OpenAICompatibleModel()
 
     class _ChatRuntimeProxy:
-        def __init__(self, active: Any) -> None:
+        def __init__(self, active: LocalModel | OpenAICompatibleModel) -> None:
             self.active = active
 
         def __getattr__(self, name: str) -> Any:
