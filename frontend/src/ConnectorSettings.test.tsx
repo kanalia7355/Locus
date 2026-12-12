@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConnectorSettings } from "./ConnectorSettings";
 
@@ -145,4 +145,124 @@ it("runs a manual sync and shows aggregate counts only", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "同期を実行" }));
   expect(await screen.findByText(/スキップ 1件/)).toBeVisible();
+});
+
+it("shows OAuth start buttons for google_drive and box and none for local_folder", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      requests.push({ path: String(input) });
+      if (path.endsWith("/admin/connectors")) {
+        return respond([
+          { connector_id: "local_folder", configured: true },
+          { connector_id: "google_drive", configured: true },
+          { connector_id: "box", configured: true },
+        ]);
+      }
+      return respond({});
+    }),
+  );
+  render(<ConnectorSettings />);
+  await screen.findByText("local_folder");
+  expect(screen.getByRole("button", { name: "Google Drive の OAuth 認可を開始" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Box の OAuth 認可を開始" })).toBeVisible();
+  // local_folder should not have OAuth button
+  const oauthButtons = screen.getAllByRole("button").filter(b => b.textContent?.includes("OAuth 認可を開始"));
+  expect(oauthButtons).toHaveLength(2);
+});
+
+it("starts OAuth for google_drive with provider=gdrive and navigates to http(s) authorization_url", async () => {
+  const onNavigate = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      requests.push({ path: String(input) });
+      if (path.startsWith("/api/oauth/start")) {
+        expect(path).toContain("provider=gdrive");
+        expect(path).toContain("redirect_uri=");
+        expect(path).toContain("127.0.0.1");
+        return respond({ authorization_url: "https://accounts.google.com/o/oauth2/auth?x=1" });
+      }
+      if (path.endsWith("/admin/connectors")) {
+        return respond([{ connector_id: "google_drive", configured: true }]);
+      }
+      return respond({});
+    }),
+  );
+  render(<ConnectorSettings onNavigate={onNavigate} />);
+  await screen.findByText("google_drive");
+  fireEvent.click(screen.getByRole("button", { name: "Google Drive の OAuth 認可を開始" }));
+  await waitFor(() => expect(onNavigate).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/auth?x=1"));
+});
+
+it("starts OAuth for box with provider=box", async () => {
+  const onNavigate = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      requests.push({ path: String(input) });
+      if (path.startsWith("/api/oauth/start")) {
+        expect(path).toContain("provider=box");
+        expect(path).toContain("127.0.0.1");
+        return respond({ authorization_url: "https://account.box.com/api/oauth2/authorize?x=1" });
+      }
+      if (path.endsWith("/admin/connectors")) {
+        return respond([{ connector_id: "box", configured: true }]);
+      }
+      return respond({});
+    }),
+  );
+  render(<ConnectorSettings onNavigate={onNavigate} />);
+  await screen.findByText("box");
+  fireEvent.click(screen.getByRole("button", { name: "Box の OAuth 認可を開始" }));
+  await waitFor(() => expect(onNavigate).toHaveBeenCalledWith("https://account.box.com/api/oauth2/authorize?x=1"));
+});
+
+it("rejects non-http(s) authorization_url and shows alert", async () => {
+  const onNavigate = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      requests.push({ path: String(input) });
+      if (path.startsWith("/api/oauth/start")) {
+        return respond({ authorization_url: "javascript:alert(1)" });
+      }
+      if (path.endsWith("/admin/connectors")) {
+        return respond([{ connector_id: "google_drive", configured: true }]);
+      }
+      return respond({});
+    }),
+  );
+  render(<ConnectorSettings onNavigate={onNavigate} />);
+  await screen.findByText("google_drive");
+  fireEvent.click(screen.getByRole("button", { name: "Google Drive の OAuth 認可を開始" }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(onNavigate).not.toHaveBeenCalled();
+});
+
+it("shows alert when /api/oauth/start returns error", async () => {
+  const onNavigate = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      requests.push({ path: String(input) });
+      if (path.startsWith("/api/oauth/start")) {
+        return respond({ detail: "not allowed" }, 403);
+      }
+      if (path.endsWith("/admin/connectors")) {
+        return respond([{ connector_id: "box", configured: true }]);
+      }
+      return respond({});
+    }),
+  );
+  render(<ConnectorSettings onNavigate={onNavigate} />);
+  await screen.findByText("box");
+  fireEvent.click(screen.getByRole("button", { name: "Box の OAuth 認可を開始" }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(onNavigate).not.toHaveBeenCalled();
 });

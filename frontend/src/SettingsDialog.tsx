@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { AdminList, AdminUsers, RoleEditor } from "./AdminPanels";
 import { AdminLoad, AdminProjects, AdminStorage } from "./AdminSettings";
+import { ConnectorSettings } from "./ConnectorSettings";
 import { AdminDelegations } from "./Delegations";
 import { IconButton } from "./IconButton";
 import { ModelSettings } from "./ModelSettings";
@@ -305,7 +306,10 @@ export function SettingsDialog({
               <div className="settings-tab-content"><AdminDelegations /></div>
             )}
             {activeTab === "storage" && user.system_admin && (
-              <div className="settings-tab-content"><AdminStorage /></div>
+              <div className="settings-tab-content">
+                <AdminStorage />
+                <ConnectorSettings initialProjectId={project?.id ?? ""} />
+              </div>
             )}
             {activeTab === "load" && user.system_admin && (
               <div className="settings-tab-content"><AdminLoad /></div>

@@ -71,8 +71,10 @@ function formatSyncCounts(counts: SyncCounts): string {
 
 export function ConnectorSettings({
   initialProjectId = "",
+  onNavigate,
 }: {
   initialProjectId?: string;
+  onNavigate?: (url: string) => void;
 }) {
   const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
   const [selectedConnectorId, setSelectedConnectorId] = useState("box");
@@ -159,6 +161,30 @@ export function ConnectorSettings({
       ? !selectedConnector.configured
       : false;
 
+  async function startOAuth(provider: "gdrive" | "box") {
+    setError("");
+    try {
+      const portPart = window.location.port ? `:${window.location.port}` : "";
+      const protocol = window.location.protocol === "https:" ? "https:" : "http:";
+      const redirectUri = `${protocol}//127.0.0.1${portPart}/api/oauth/callback`;
+      const res = await api<{ authorization_url: string }>(
+        `/oauth/start?provider=${encodeURIComponent(provider)}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+      );
+      const url = res.authorization_url;
+      if (!url || (!url.startsWith("http:") && !url.startsWith("https:"))) {
+        setError("無効な認可URLです。");
+        return;
+      }
+      if (onNavigate) {
+        onNavigate(url);
+      } else {
+        window.location.assign(url);
+      }
+    } catch (reason) {
+      setError(errorText(reason));
+    }
+  }
+
   async function runSync(event: FormEvent) {
     event.preventDefault();
     const targetProject = projectId.trim();
@@ -230,20 +256,40 @@ export function ConnectorSettings({
                   </p>
                 )}
               </div>
-              {serverReportedPresence && anyConfigured && (
-                <button
-                  type="button"
-                  disabled={busy || !item.configured}
-                  aria-pressed={selectedConnectorId === item.connector_id}
-                  onClick={() => setSelectedConnectorId(item.connector_id)}
-                >
-                  {!item.configured
-                    ? "同期不可"
-                    : selectedConnectorId === item.connector_id
-                      ? "選択中"
-                      : "同期対象に選択"}
-                </button>
-              )}
+              <div>
+                {item.connector_id === "google_drive" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void startOAuth("gdrive")}
+                  >
+                    Google Drive の OAuth 認可を開始
+                  </button>
+                )}
+                {item.connector_id === "box" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void startOAuth("box")}
+                  >
+                    Box の OAuth 認可を開始
+                  </button>
+                )}
+                {serverReportedPresence && anyConfigured && (
+                  <button
+                    type="button"
+                    disabled={busy || !item.configured}
+                    aria-pressed={selectedConnectorId === item.connector_id}
+                    onClick={() => setSelectedConnectorId(item.connector_id)}
+                  >
+                    {!item.configured
+                      ? "同期不可"
+                      : selectedConnectorId === item.connector_id
+                        ? "選択中"
+                        : "同期対象に選択"}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
