@@ -1,17 +1,18 @@
 ---
 id: T-STC-008
 phase: phase-storage-connect
-status: review
+status: done
 assignee: opencode
 model: opencode/iceman-free
 weight: medium
-updated: 2026-12-12T19:04:14+09:00
-attempts: 1
+updated: 2026-12-12T19:05:08+09:00
+attempts: 2
 depends_on:
 allowed_paths: frontend/src/SettingsDialog.tsx, frontend/src/AdminSettings.tsx, frontend/src/ConnectorSettings.tsx, frontend/src/AdminSettings.test.tsx, frontend/src/ConnectorSettings.test.tsx
 test_cmd: npm --prefix frontend run test -- --run src/ConnectorSettings.test.tsx src/AdminSettings.test.tsx src/App.test.tsx
 reviewer: opencode/nemotron-3.5-lightning-free
 review_cycles: 1
+containment_stops: 0
 ---
 
 # Task `T-STC-008`: 設定画面「保存先」タブへの `ConnectorSettings` および OAuth 同意開始導線（Google Drive / Box）の組み込み
