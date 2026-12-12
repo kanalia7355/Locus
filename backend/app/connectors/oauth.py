@@ -13,6 +13,7 @@ so tests can provide synthetic HTTP responses without real network calls.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import secrets
 import threading
 import time
@@ -21,8 +22,44 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any
 
+from app.deployment import DeploymentConfig, is_outbound_allowed, load_deployment_config
+
 _STATE_TTL_SECONDS = 600.0
 _MAX_PENDING_STATES = 1024
+
+_EGRESS_DENIED = "outbound token endpoint is not allowed"
+
+
+def _ensure_token_endpoint_allowed(
+    token_endpoint: str, deployment: DeploymentConfig | None
+) -> None:
+    """Deny a real token exchange before any socket opens unless the host is allowed.
+
+    Loopback destinations are exempt so the existing MockTransport unit tests
+    keep exercising the real ``httpx.Client`` code path. Everything else must be
+    enumerated by ``ALLOW_CLOUD_EGRESS`` (via ``is_outbound_allowed``); the
+    raised message is fixed and never contains tokens or client secrets.
+    """
+    try:
+        host = urllib.parse.urlsplit(token_endpoint).hostname
+    except ValueError as exc:
+        raise PermissionError(_EGRESS_DENIED) from exc
+    if not host:
+        raise PermissionError(_EGRESS_DENIED)
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None and address.is_loopback:
+        return
+    try:
+        config = deployment if deployment is not None else load_deployment_config()
+    except RuntimeError as exc:
+        # A deployment configuration that refuses to load is a denial, never a
+        # reason to open the socket.
+        raise PermissionError(_EGRESS_DENIED) from exc
+    if not is_outbound_allowed(host, config):
+        raise PermissionError(_EGRESS_DENIED)
 
 
 def _hash_state(state: str) -> str:
@@ -146,6 +183,7 @@ def exchange_code(
     client_secret: str,
     token_endpoint: str,
     destination: Mapping[str, Any] | None = None,
+    deployment: DeploymentConfig | None = None,
 ) -> dict[str, Any]:
     body = {
         "grant_type": "authorization_code",
@@ -165,6 +203,7 @@ def exchange_code(
             raise ValueError("Synthetic destination must return a dict")
         return _coerce_token_dict(resp)
 
+    _ensure_token_endpoint_allowed(token_endpoint, deployment)
     import httpx
 
     with httpx.Client(timeout=30.0) as client:
@@ -181,6 +220,7 @@ def exchange_code_from_redirect(
     client_secret: str,
     token_endpoint: str,
     destination: Mapping[str, Any] | None = None,
+    deployment: DeploymentConfig | None = None,
 ) -> dict[str, Any]:
     return exchange_code(
         code=code,
@@ -189,6 +229,7 @@ def exchange_code_from_redirect(
         client_secret=client_secret,
         token_endpoint=token_endpoint,
         destination=destination,
+        deployment=deployment,
     )
 
 
@@ -199,6 +240,7 @@ def refresh_token(
     client_secret: str,
     token_endpoint: str,
     destination: Any = None,
+    deployment: DeploymentConfig | None = None,
 ) -> dict[str, Any]:
     body = {
         "grant_type": "refresh_token",
@@ -215,6 +257,7 @@ def refresh_token(
             raise ValueError("Synthetic destination must return a dict")
         return _coerce_token_dict(resp)
 
+    _ensure_token_endpoint_allowed(token_endpoint, deployment)
     import httpx
 
     with httpx.Client(timeout=30.0) as client:
@@ -230,6 +273,7 @@ def revoke_token(
     client_id: str,
     client_secret: str,
     destination: Any = None,
+    deployment: DeploymentConfig | None = None,
 ) -> None:
     body = {
         "token": token,
@@ -241,6 +285,8 @@ def revoke_token(
         if callable(destination):
             destination("POST", token_endpoint, body)
         return
+
+    _ensure_token_endpoint_allowed(token_endpoint, deployment)
     import httpx
 
     with httpx.Client(timeout=30.0) as client:

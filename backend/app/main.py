@@ -42,6 +42,24 @@ from app.storage_postgres import configured_database_url
 COOKIE = "locus_session"
 _ADMIN_API: contextvars.ContextVar[bool] = contextvars.ContextVar("admin_api", default=False)
 
+_OAUTH_ENV_PREFIX = {"gdrive": "LOCUS_GDRIVE", "box": "LOCUS_BOX"}
+
+
+def _oauth_setting(provider: str, suffix: str, default: str) -> str:
+    """Resolve a provider-specific OAuth setting with a shared fallback.
+
+    ``gdrive`` and ``box`` must be configurable at the same time, so each reads
+    ``LOCUS_<PROVIDER>_<SUFFIX>`` first and only then the shared
+    ``LOCUS_OAUTH_<SUFFIX>`` value used before per-provider support existed.
+    """
+    prefix = _OAUTH_ENV_PREFIX.get(provider)
+    if prefix is not None:
+        value = os.environ.get(f"{prefix}_{suffix}", "").strip()
+        if value:
+            return value
+    shared = os.environ.get(f"LOCUS_OAUTH_{suffix}", "").strip()
+    return shared or default
+
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
@@ -1184,6 +1202,10 @@ def create_app(
         """Initiate OAuth 2.0 authorization flow (loopback redirect only)."""
         from ipaddress import ip_address
 
+        # Consent is the user's own operation: an unauthenticated caller must
+        # not be able to issue (and evict) pending states in the bounded store.
+        principal = svc.authenticate(request.cookies.get(COOKIE))
+
         allowed_providers = {"gdrive", "box"}
         if provider not in allowed_providers:
             fail(400, "unsupported provider")
@@ -1205,20 +1227,13 @@ def create_app(
         except Exception:
             fail(400, "invalid redirect_uri")
 
-        # Bind server-issued state to the authenticated user when present so
-        # caller-supplied state is never reused and callback can verify ownership.
-        try:
-            principal = svc.authenticate(request.cookies.get(COOKIE))
-            owner_id = principal.id
-        except HTTPException:
-            owner_id = ""
-        issued_state = oauth_states.issue(user_id=owner_id, provider=provider)
+        issued_state = oauth_states.issue(user_id=principal.id, provider=provider)
 
         auth_url = start_oauth(
             provider=provider,
-            client_id=os.environ.get("LOCUS_OAUTH_CLIENT_ID", "test-client-id"),
+            client_id=_oauth_setting(provider, "CLIENT_ID", "test-client-id"),
             redirect_uri=redirect_uri,
-            auth_base_url=os.environ.get("LOCUS_OAUTH_AUTH_BASE", "http://127.0.0.1"),
+            auth_base_url=_oauth_setting(provider, "AUTH_BASE", "http://127.0.0.1"),
             scope=scope,
             state=issued_state,
         )
@@ -1263,14 +1278,20 @@ def create_app(
         if not oauth_states.consume(state=state, user_id=principal.id, provider=provider):
             fail(400, "invalid or expired oauth state")
 
-        tokens = exchange_code_from_redirect(
-            code=code,
-            redirect_uri=redirect_uri,
-            client_id=os.environ.get("LOCUS_OAUTH_CLIENT_ID", "test-client-id"),
-            client_secret=os.environ.get("LOCUS_OAUTH_CLIENT_SECRET", "test-client-secret"),
-            token_endpoint=os.environ.get("LOCUS_OAUTH_TOKEN_ENDPOINT", "http://127.0.0.1/token"),
-            destination=None,
-        )
+        try:
+            tokens = exchange_code_from_redirect(
+                code=code,
+                redirect_uri=redirect_uri,
+                client_id=_oauth_setting(provider, "CLIENT_ID", "test-client-id"),
+                client_secret=_oauth_setting(provider, "CLIENT_SECRET", "test-client-secret"),
+                token_endpoint=_oauth_setting(provider, "TOKEN_ENDPOINT", "http://127.0.0.1/token"),
+                destination=None,
+                deployment=deployment,
+            )
+        except PermissionError:
+            # Outbound token endpoints are denied unless the deployment
+            # allowlist names the host; no token material is echoed back.
+            fail(403, "outbound token endpoint is not allowed")
         rt = tokens.get("refresh_token")
         if rt:
             save_token(principal.id, provider=provider, refresh_token=rt)

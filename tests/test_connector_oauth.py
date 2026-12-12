@@ -9,6 +9,9 @@ from fastapi.testclient import TestClient
 # Synthetic client secret placeholder; pragma keeps secret-scan from flagging the
 # keyword+value pair while tests remain deterministic (see scripts/secret_scan.py).
 TEST_CLIENT_SECRET = "csec"  # pragma: allowlist secret
+GDRIVE_CLIENT_SECRET = "gdrive-csec"  # pragma: allowlist secret
+BOX_CLIENT_SECRET = "box-csec"  # pragma: allowlist secret
+SHARED_CLIENT_SECRET = "shared-csec"  # pragma: allowlist secret
 ORIGIN = {"Origin": "http://127.0.0.1:5174"}
 
 
@@ -90,9 +93,10 @@ def test_refresh_failure_is_denied_unreachable() -> None:
 
 
 def test_redirect_uri_must_be_loopback(service) -> None:
-    """AC5: redirect target must be 127.0.0.1 only."""
+    """AC5: redirect target must be 127.0.0.1 only (from an authenticated session)."""
     client = client_for(service)
     with client:
+        login(client)
         res = client.get(
             "/api/oauth/start",
             params={"provider": "gdrive", "redirect_uri": "http://evil.example/cb"},
@@ -332,6 +336,14 @@ def _state_from_auth_url(url: str) -> str:
     states = parse_qs(parsed.query).get("state", [])
     assert len(states) == 1 and states[0]
     return states[0]
+
+
+def _query_param(url: str, name: str) -> str:
+    from urllib.parse import parse_qs, urlparse
+
+    values = parse_qs(urlparse(url).query).get(name, [])
+    assert len(values) == 1 and values[0]
+    return values[0]
 
 
 def test_start_issues_server_state_ignoring_caller_state_and_binds_user_and_provider(
@@ -744,55 +756,332 @@ def test_callback_rejects_unsupported_provider(service) -> None:
         assert res.status_code == 400
 
 
-def test_unauthenticated_start_state_cannot_be_consumed_by_authenticated_callback(
+def test_unauthenticated_start_is_rejected_and_issues_no_state(
     service, tmp_path, monkeypatch
 ) -> None:
-    """AC1, AC2: state issued without an authenticated session cannot be consumed after login."""
+    """AC3: unauthenticated /api/oauth/start is refused with 401 before any state exists."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+
+    client = client_for(service)
+    with client:
+        res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert res.status_code == 401
+        assert "authorization_url" not in res.text
+        assert len(service._oauth_state_store._entries) == 0
+
+
+def test_unauthenticated_start_flood_cannot_evict_authenticated_state(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC3: 1,100 unauthenticated starts are 401 and do not push out a valid state."""
     monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
     from app import credentials
-    from app.connectors import oauth as oauth_mod
 
-    dest_calls: list[tuple[str, str, dict]] = []
-
-    def synthetic_dest(method: str, url: str, body: dict) -> dict:
-        dest_calls.append((method, url, body))
+    def fake_exchange(**kwargs):
         return {
             "access_token": "synthetic-access",
             "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
             "expires_in": 3600,
         }
 
-    real_exchange = oauth_mod.exchange_code_from_redirect
     import app.main as main_mod
 
-    monkeypatch.setattr(
-        main_mod,
-        "exchange_code_from_redirect",
-        lambda **kw: real_exchange(**{**kw, "destination": synthetic_dest}),
-    )
+    monkeypatch.setattr(main_mod, "exchange_code_from_redirect", fake_exchange)
+
+    app = create_app(service=service, start_worker=False)
+    alice = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+    anonymous = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50001))
+    with alice, anonymous:
+        login(alice)
+        user_id = alice.get("/api/auth/me").json()["id"]
+        start_res = alice.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        issued_state = _state_from_auth_url(start_res.json()["authorization_url"])
+        assert len(service._oauth_state_store._entries) == 1
+
+        for _ in range(1100):
+            flood = anonymous.get(
+                "/api/oauth/start",
+                params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+                headers=ORIGIN,
+            )
+            assert flood.status_code == 401
+        assert len(service._oauth_state_store._entries) == 1
+
+        res = alice.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": issued_state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res.status_code == 200
+        assert credentials.get_token(user_id, "gdrive") == "sk-synthetic-01-not-a-real-key"  # noqa: S105
+
+
+def test_provider_specific_oauth_settings_are_used_and_fall_back(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC4: gdrive and box each use their own client config, else LOCUS_OAUTH_*."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    provider_settings = {
+        "gdrive": (
+            "gdrive-client-id",
+            GDRIVE_CLIENT_SECRET,
+            "http://127.0.0.1/gdrive-auth",
+            "http://127.0.0.1/gdrive-token",
+        ),
+        "box": (
+            "box-client-id",
+            BOX_CLIENT_SECRET,
+            "http://127.0.0.1/box-auth",
+            "http://127.0.0.1/box-token",
+        ),
+    }
+    suffixes = {
+        "CLIENT_ID": 0,
+        "CLIENT_SECRET": 1,
+        "AUTH_BASE": 2,
+        "TOKEN_ENDPOINT": 3,
+    }
+    for provider, values in provider_settings.items():
+        prefix = f"LOCUS_{provider.upper()}"
+        for suffix, index in suffixes.items():
+            monkeypatch.setenv(f"{prefix}_{suffix}", values[index])
+    for suffix in suffixes:
+        monkeypatch.delenv(f"LOCUS_OAUTH_{suffix}", raising=False)
+
+    captured: list[dict] = []
+
+    def fake_exchange(**kwargs):
+        captured.append(kwargs)
+        return {
+            "access_token": "synthetic-access",
+            "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            "expires_in": 3600,
+        }
+
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, "exchange_code_from_redirect", fake_exchange)
 
     client = client_for(service)
     with client:
+        login(client)
+        for provider, (
+            client_id,
+            client_secret,
+            auth_base,
+            token_endpoint,
+        ) in provider_settings.items():
+            start_res = client.get(
+                "/api/oauth/start",
+                params={"provider": provider, "redirect_uri": "http://127.0.0.1:9876/cb"},
+                headers=ORIGIN,
+            )
+            assert start_res.status_code == 200
+            auth_url = start_res.json()["authorization_url"]
+            assert auth_url.startswith(auth_base)
+            assert _query_param(auth_url, "client_id") == client_id
+            state = _state_from_auth_url(auth_url)
+
+            callback = client.get(
+                "/api/oauth/callback",
+                params={
+                    "code": "synthetic-code",
+                    "state": state,
+                    "redirect_uri": "http://127.0.0.1:9876/cb",
+                    "provider": provider,
+                },
+                headers=ORIGIN,
+            )
+            assert callback.status_code == 200
+            assert captured[-1]["client_id"] == client_id
+            assert captured[-1]["client_secret"] == client_secret
+            assert captured[-1]["token_endpoint"] == token_endpoint
+
+        # Removing the provider-specific variables falls back to LOCUS_OAUTH_*.
+        for provider in provider_settings:
+            prefix = f"LOCUS_{provider.upper()}"
+            for suffix in suffixes:
+                monkeypatch.delenv(f"{prefix}_{suffix}", raising=False)
+        monkeypatch.setenv("LOCUS_OAUTH_CLIENT_ID", "shared-client-id")
+        monkeypatch.setenv("LOCUS_OAUTH_CLIENT_SECRET", SHARED_CLIENT_SECRET)
+        monkeypatch.setenv("LOCUS_OAUTH_AUTH_BASE", "http://127.0.0.1/shared-auth")
+        monkeypatch.setenv("LOCUS_OAUTH_TOKEN_ENDPOINT", "http://127.0.0.1/shared-token")
+
         start_res = client.get(
             "/api/oauth/start",
             params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
             headers=ORIGIN,
         )
         assert start_res.status_code == 200
-        unauth_state = _state_from_auth_url(start_res.json()["authorization_url"])
+        auth_url = start_res.json()["authorization_url"]
+        assert auth_url.startswith("http://127.0.0.1/shared-auth")
+        assert _query_param(auth_url, "client_id") == "shared-client-id"
+        state = _state_from_auth_url(auth_url)
 
-        login(client)
-        user_id = client.get("/api/auth/me").json()["id"]
-        res = client.get(
+        callback = client.get(
             "/api/oauth/callback",
             params={
                 "code": "synthetic-code",
-                "state": unauth_state,
+                "state": state,
                 "redirect_uri": "http://127.0.0.1:9876/cb",
                 "provider": "gdrive",
             },
             headers=ORIGIN,
         )
-        assert res.status_code == 400
-        assert dest_calls == []
+        assert callback.status_code == 200
+        assert captured[-1]["client_id"] == "shared-client-id"
+        assert captured[-1]["client_secret"] == SHARED_CLIENT_SECRET
+        assert captured[-1]["token_endpoint"] == "http://127.0.0.1/shared-token"
+
+
+def test_token_exchange_denies_non_allowlisted_host_before_network(monkeypatch) -> None:
+    """AC5: no HTTP client is built for a denied non-loopback token endpoint."""
+    import httpx
+    from app.connectors import oauth
+    from app.deployment import load_deployment_config
+
+    created: list[str] = []
+
+    def forbidden_client(**kwargs):
+        created.append("client")
+        raise AssertionError("network client must not be created")
+
+    monkeypatch.setattr(httpx, "Client", forbidden_client)
+    deployment = load_deployment_config({"ALLOW_CLOUD_EGRESS": "false"})
+    token_endpoint = "https://oauth2.example.invalid/token"
+
+    with pytest.raises(PermissionError) as exchange_error:
+        oauth.exchange_code(
+            code="synthetic-code",
+            redirect_uri="http://127.0.0.1:9876/cb",
+            client_id="cid",
+            client_secret=TEST_CLIENT_SECRET,
+            token_endpoint=token_endpoint,
+            deployment=deployment,
+        )
+    with pytest.raises(PermissionError):
+        oauth.exchange_code_from_redirect(
+            code="synthetic-code",
+            redirect_uri="http://127.0.0.1:9876/cb",
+            client_id="cid",
+            client_secret=TEST_CLIENT_SECRET,
+            token_endpoint=token_endpoint,
+            deployment=deployment,
+        )
+    with pytest.raises(PermissionError):
+        oauth.refresh_token(
+            refresh_token="sk-synthetic-02-not-a-real-key",  # noqa: S105
+            client_id="cid",
+            client_secret=TEST_CLIENT_SECRET,
+            token_endpoint=token_endpoint,
+            deployment=deployment,
+        )
+    with pytest.raises(PermissionError) as revoke_error:
+        oauth.revoke_token(
+            token="sk-synthetic-03-not-a-real-key",  # noqa: S105
+            token_endpoint=token_endpoint,
+            client_id="cid",
+            client_secret=TEST_CLIENT_SECRET,
+            deployment=deployment,
+        )
+
+    assert created == []
+    for error in (exchange_error.value, revoke_error.value):
+        message = str(error)
+        assert TEST_CLIENT_SECRET not in message
+        assert "sk-synthetic-0" not in message
+        assert "synthetic-code" not in message
+
+
+def test_token_exchange_allows_allowlisted_host(monkeypatch) -> None:
+    """AC5 control: an explicitly allowed host still reaches the HTTP client."""
+    import httpx
+    from app.connectors import oauth
+    from app.deployment import load_deployment_config
+
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            json={
+                "access_token": "synthetic-access",
+                "refresh_token": "sk-synthetic-01-not-a-real-key",  # noqa: S105
+            },
+        )
+    )
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=transport))
+    deployment = load_deployment_config({"ALLOW_CLOUD_EGRESS": "oauth2.example.invalid"})
+
+    tokens = oauth.exchange_code(
+        code="synthetic-code",
+        redirect_uri="http://127.0.0.1:9876/cb",
+        client_id="cid",
+        client_secret=TEST_CLIENT_SECRET,
+        token_endpoint="https://oauth2.example.invalid/token",
+        deployment=deployment,
+    )
+    assert tokens["access_token"] == "synthetic-access"
+
+
+def test_callback_denies_non_allowlisted_token_endpoint_before_network(
+    service, tmp_path, monkeypatch
+) -> None:
+    """AC5: the API answers 403 without calling httpx or leaking secret material."""
+    monkeypatch.setenv("LOCUS_CREDENTIALS_PATH", str(tmp_path / "creds.json"))
+    monkeypatch.setenv("LOCUS_OAUTH_TOKEN_ENDPOINT", "https://oauth2.example.invalid/token")
+    monkeypatch.setenv("LOCUS_OAUTH_CLIENT_SECRET", TEST_CLIENT_SECRET)
+    monkeypatch.delenv("ALLOW_CLOUD_EGRESS", raising=False)
+
+    import httpx
+    from app import credentials
+
+    created: list[str] = []
+
+    def forbidden_client(**kwargs):
+        created.append("client")
+        raise AssertionError("network client must not be created")
+
+    monkeypatch.setattr(httpx, "Client", forbidden_client)
+
+    client = client_for(service)
+    with client:
+        login(client)
+        user_id = client.get("/api/auth/me").json()["id"]
+        start_res = client.get(
+            "/api/oauth/start",
+            params={"provider": "gdrive", "redirect_uri": "http://127.0.0.1:9876/cb"},
+            headers=ORIGIN,
+        )
+        assert start_res.status_code == 200
+        state = _state_from_auth_url(start_res.json()["authorization_url"])
+
+        res = client.get(
+            "/api/oauth/callback",
+            params={
+                "code": "synthetic-code",
+                "state": state,
+                "redirect_uri": "http://127.0.0.1:9876/cb",
+                "provider": "gdrive",
+            },
+            headers=ORIGIN,
+        )
+        assert res.status_code == 403
+        assert TEST_CLIENT_SECRET not in res.text
+        assert "synthetic-code" not in res.text
         assert credentials.get_token(user_id, "gdrive") is None
+
+    assert created == []
