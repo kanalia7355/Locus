@@ -679,12 +679,13 @@ def test_extractor_required_packages_declared_as_data() -> None:
     """AC1: required extraction-image packages are declared as code-readable data."""
     required = app.sandbox.EXTRACTOR_REQUIRED_PACKAGES
     assert isinstance(required, frozenset)
-    assert required == frozenset({"yaml", "defusedxml"})
+    assert required == frozenset({"yaml", "defusedxml", "pypdf"})
 
     # The declaration is data in one place, not an import of the packages.
     mod_vars = vars(app.sandbox)
     assert "yaml" not in mod_vars
     assert "defusedxml" not in mod_vars
+    assert "pypdf" not in mod_vars
 
 
 def test_extractor_source_imports_match_declared_packages() -> None:
@@ -793,3 +794,79 @@ def test_docker_container_missing_package_failure_not_strong(monkeypatch) -> Non
     assert result.error_message is not None
     assert "yaml" in result.error_message
     assert result.exit_code == 1
+
+
+def test_pdf_extractor_parent_process_never_imports_pypdf() -> None:
+    """AC4: parent process (backend/app) never imports pypdf during PDF extraction."""
+    import os
+    import subprocess
+    import sys
+    import textwrap
+
+    # Build a small PDF in a helper subprocess (so this process doesn't import pypdf).
+    build = textwrap.dedent(
+        """
+        import base64, io
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=300, height=300)
+        stream = DecodedStreamObject()
+        stream.set_data(b"BT /F1 12 Tf 50 250 Td (hello pdf) Tj ET")
+        sref = writer._add_object(stream)
+        font = DictionaryObject()
+        font[NameObject('/Type')] = NameObject('/Font')
+        font[NameObject('/Subtype')] = NameObject('/Type1')
+        font[NameObject('/BaseFont')] = NameObject('/Helvetica')
+        fref = writer._add_object(font)
+        resources = DictionaryObject(); fonts = DictionaryObject()
+        fonts[NameObject('/F1')] = fref; resources[NameObject('/Font')] = fonts
+        page[NameObject('/Resources')] = resources; page[NameObject('/Contents')] = sref
+        buf = io.BytesIO(); writer.write(buf)
+        print(base64.b64encode(buf.getvalue()).decode())
+        """
+    )
+    made = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", build],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert made.returncode == 0, made.stderr
+    pdf_b64 = made.stdout.strip()
+
+    check = textwrap.dedent(
+        """
+        import base64, json, sys
+        pdf_bytes = base64.b64decode(sys.argv[1])
+        import app.sandbox as sandbox
+        import app.formats as formats
+        import app.service as service
+        result = sandbox.extract_with_sandbox('pdf_text', pdf_bytes, timeout=30.0)
+        assert result.success is True, result.error_message
+        assert result.sandbox == 'subprocess'
+        envelope = json.loads(result.content or '')
+        body = envelope.get('body') or ''
+        assert '[page 1]' in body
+        assert 'hello pdf' in body
+        leaked = [name for name in sys.modules if name == 'pypdf' or name.startswith('pypdf.')]
+        for mod in (sandbox, formats, service):
+            assert 'pypdf' not in vars(mod)
+            assert 'PdfReader' not in vars(mod)
+        print(json.dumps({'leaked': leaked, 'ok': True}))
+        """
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(["backend", "."])
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", check, pdf_b64],
+        capture_output=True,
+        text=True,
+        cwd=os.getcwd(),
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert payload["ok"] is True
+    assert payload["leaked"] == []

@@ -87,6 +87,7 @@ DEFAULT_ACCEPTED = [
     "docx",
     "xlsx",
     "pptx",
+    "pdf",
 ]
 
 
@@ -95,9 +96,8 @@ def test_default_table_accepts_the_shipped_text_and_code_formats() -> None:
     assert formats.accepted_format_names() == DEFAULT_ACCEPTED
     assert formats.accepted_extensions() == frozenset("." + name for name in DEFAULT_ACCEPTED)
     assert formats.max_content_bytes() == 10485760
-    for name in ("sample.txt", "sample.md", "sample.csv"):
+    for name in ("sample.txt", "sample.md", "sample.csv", "sample.pdf"):
         assert unsupported_extension(name) is False
-    assert unsupported_extension("sample.pdf") is True
     assert unsupported_extension("sample.exe") is True
 
 
@@ -114,9 +114,10 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
     by_ext = {row["extension"]: row for row in body["formats"]}
     for ext in (".txt", ".md", ".csv", ".json", ".yaml"):
         assert by_ext[ext]["max_bytes"] == 10485760
-    for ext in (".docx", ".xlsx", ".pptx"):
+    for ext in (".docx", ".xlsx", ".pptx", ".pdf"):
         assert by_ext[ext]["kind"] == "document"
         assert by_ext[ext]["max_bytes"] == 10485760
+    assert by_ext[".pdf"]["extractor"] == "pdf_text"
     assert {row["extractor"] for row in body["formats"]} <= {
         "plaintext",
         "json_text",
@@ -128,6 +129,7 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
         "docx_text",
         "xlsx_text",
         "pptx_text",
+        "pdf_text",
     }
     anonymous = client_for(service)
     assert anonymous.get("/api/formats").status_code == 401
@@ -327,6 +329,34 @@ def _build_pptx(slides: list[list[str]]) -> bytes:
     return buf.getvalue()
 
 
+def _build_pdf(pages: list[str]) -> bytes:
+    """Build a small text-bearing PDF dynamically (no committed binary fixture)."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    for text in pages:
+        page = writer.add_blank_page(width=300, height=300)
+        content = f"BT /F1 12 Tf 50 250 Td ({text}) Tj ET".encode("latin-1")
+        stream = DecodedStreamObject()
+        stream.set_data(content)
+        stream_ref = writer._add_object(stream)
+        font = DictionaryObject()
+        font[NameObject("/Type")] = NameObject("/Font")
+        font[NameObject("/Subtype")] = NameObject("/Type1")
+        font[NameObject("/BaseFont")] = NameObject("/Helvetica")
+        font_ref = writer._add_object(font)
+        resources = DictionaryObject()
+        fonts = DictionaryObject()
+        fonts[NameObject("/F1")] = font_ref
+        resources[NameObject("/Font")] = fonts
+        page[NameObject("/Resources")] = resources
+        page[NameObject("/Contents")] = stream_ref
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
 def _sample_content(extractor: str) -> tuple[str, str]:
     samples = {
         "plaintext": ("plain text sample", "plain text sample"),
@@ -362,6 +392,10 @@ def _sample_content(extractor: str) -> tuple[str, str]:
         "pptx_text": (
             base64.b64encode(_build_pptx([["alpha", "beta"]])).decode("ascii"),
             "[slide 1]\nalpha\nbeta",
+        ),
+        "pdf_text": (
+            base64.b64encode(_build_pdf(["alpha", "beta"])).decode("ascii"),
+            "[page 1]\nalpha\n\n[page 2]\nbeta",
         ),
     }
     return samples[extractor]
@@ -996,3 +1030,165 @@ def test_ooxml_extractors_are_in_sandbox_and_use_defusedxml() -> None:
         assert "zipfile" in src or "open_zip" in src
     assert app.sandbox.OOXML_MAX_UNCOMPRESSED_BYTES == 32 * 1024 * 1024
     assert app.sandbox.OOXML_MAX_MEMBERS == 512
+
+
+def test_pdf_text_layer_extracts_all_pages_with_page_markers(tmp_path: Path) -> None:
+    """AC1: multi-page text PDF yields all page text with page markers."""
+    service = Service(tmp_path / "pdf-pages.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    payload = base64.b64encode(_build_pdf(["first page text", "second page text"])).decode("ascii")
+    uploaded = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "report.pdf",
+            "content": payload,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    doc_id = uploaded.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row = db.execute(
+            "SELECT status, content, failure_code FROM documents WHERE id=?", (doc_id,)
+        ).fetchone()
+        assert row is not None
+        assert row["status"] == "ready", dict(row)
+        body = str(row["content"])
+        assert "[page 1]" in body
+        assert "[page 2]" in body
+        assert "first page text" in body
+        assert "second page text" in body
+        assert body.index("[page 1]") < body.index("first page text") < body.index("[page 2]")
+        chunks = db.execute(
+            "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+        ).fetchone()
+        assert chunks is not None and int(chunks["c"]) >= 1
+    service.close()
+
+
+def test_pdf_without_extractable_text_is_quarantined_not_ready(tmp_path: Path) -> None:
+    """AC2: image-only/blank PDF with no text layer is not treated as ready."""
+    service = Service(tmp_path / "pdf-empty.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)  # no text content
+    buf = io.BytesIO()
+    writer.write(buf)
+    payload = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    uploaded = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "scan.pdf",
+            "content": payload,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    doc_id = uploaded.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row = db.execute(
+            "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+            (doc_id,),
+        ).fetchone()
+        assert row is not None
+        assert row["status"] in {"quarantined", "failed"}, dict(row)
+        assert str(row["failure_code"]).startswith("extraction_") or row["status"] == "quarantined"
+        chunks = db.execute(
+            "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+        ).fetchone()
+        assert chunks is not None and int(chunks["c"]) == 0
+    service.close()
+
+
+def test_pdf_corrupted_and_encrypted_fail_safely(tmp_path: Path) -> None:
+    """AC3: corrupted/encrypted PDFs fail safely and are quarantined, not crashing."""
+    service = Service(tmp_path / "pdf-bad.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    from pypdf import PdfWriter
+
+    # Encrypted PDF (password-protected) built dynamically.
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.encrypt("secret-password")
+    enc_buf = io.BytesIO()
+    writer.write(enc_buf)
+    encrypted_payload = base64.b64encode(enc_buf.getvalue()).decode("ascii")
+
+    cases = [
+        (
+            "broken.pdf",
+            base64.b64encode(b"%PDF-1.4\n%garbage-not-a-real-pdf").decode("ascii"),
+        ),
+        ("encrypted.pdf", encrypted_payload),
+    ]
+    for name, payload in cases:
+        uploaded = client.post(
+            "/api/documents",
+            json={
+                "project_id": "project-a",
+                "name": name,
+                "content": payload,
+                "kind": "personal",
+            },
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        with service.db() as db:
+            row = db.execute(
+                "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+                (doc_id,),
+            ).fetchone()
+            assert row is not None
+            assert row["status"] in {"quarantined", "failed"}, f"{name}: {dict(row)}"
+            assert (
+                str(row["failure_code"]).startswith("extraction_") or row["status"] == "quarantined"
+            ), f"{name}: {dict(row)}"
+            assert str(row["reason"] or ""), f"{name}: missing reason"
+            chunks = db.execute(
+                "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+            ).fetchone()
+            assert chunks is not None and int(chunks["c"]) == 0, f"{name}: indexed bad pdf"
+    service.close()
+
+
+def test_pdf_extractor_source_uses_pypdf_in_sandbox_only() -> None:
+    """AC4: pdf extractor is declared in sandbox source and uses pypdf in child process."""
+    assert "pdf_text" in app.sandbox.EXTRACTOR_SOURCE
+    src = app.sandbox.EXTRACTOR_SOURCE["pdf_text"]
+    assert "pypdf" in src
+    assert "sys.stdin.buffer.read()" in src
+    assert "json.dumps" in src
+
+    import backend.app.formats as formats_mod
+    import backend.app.service as service_mod
+
+    for mod in (formats_mod, service_mod, app.sandbox):
+        mod_vars = vars(mod)
+        assert "pypdf" not in mod_vars
+        assert "PdfReader" not in mod_vars

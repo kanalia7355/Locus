@@ -93,7 +93,7 @@ DOCKER_CLIENT_FAILURE_EXIT_CODES: frozenset[int] = frozenset({125, 126, 127})
 # scripts at runtime. Data only - the main process never imports these.
 # sys.stdlib_module_names decides what counts as stdlib; everything else used
 # by an extractor must be declared here.
-EXTRACTOR_REQUIRED_PACKAGES: frozenset[str] = frozenset({"yaml", "defusedxml"})
+EXTRACTOR_REQUIRED_PACKAGES: frozenset[str] = frozenset({"yaml", "defusedxml", "pypdf"})
 
 # Third-party packages present in DEFAULT_DOCKER_IMAGE. python:3.13-slim ships
 # only the standard library, so extractors that need EXTRACTOR_REQUIRED_PACKAGES
@@ -1075,6 +1075,45 @@ main()
 """
 )
 
+PDF_TEXT_EXTRACTOR_SOURCE: str = """\
+import io, json, sys
+from pypdf import PdfReader
+
+def main():
+    raw = sys.stdin.buffer.read()
+    try:
+        reader = PdfReader(io.BytesIO(raw))
+        if reader.is_encrypted:
+            try:
+                ok = reader.decrypt("")
+            except Exception:
+                ok = 0
+            if not ok:
+                print(json.dumps({"body": None}), flush=True)
+                return
+        pages = []
+        any_text = False
+        for index, page in enumerate(reader.pages, start=1):
+            try:
+                text = page.extract_text() or ""
+            except Exception:
+                text = ""
+            text = text.replace("\\r\\n", "\\n").replace("\\r", "\\n").strip()
+            if text:
+                any_text = True
+            pages.append(f"[page {index}]\\n{text}".rstrip())
+        if not any_text:
+            print(json.dumps({"body": None}), flush=True)
+            return
+        body = "\\n\\n".join(pages).strip()
+        print(json.dumps({"body": body or None}), flush=True)
+    except Exception:
+        print(json.dumps({"body": None}), flush=True)
+        return
+
+main()
+"""
+
 INI_TEXT_EXTRACTOR_SOURCE: str = """\
 import configparser, json, sys
 
@@ -1123,6 +1162,7 @@ EXTRACTOR_SOURCE: dict[str, str] = {
     "docx_text": DOCX_TEXT_EXTRACTOR_SOURCE,
     "xlsx_text": XLSX_TEXT_EXTRACTOR_SOURCE,
     "pptx_text": PPTX_TEXT_EXTRACTOR_SOURCE,
+    "pdf_text": PDF_TEXT_EXTRACTOR_SOURCE,
     "infinite_loop": """\
 import sys, json
 # Synthetic infinite-loop extractor – will be killed by timeout.
