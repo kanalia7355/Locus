@@ -346,7 +346,9 @@ it("shows local storage status and keeps external storage explicitly denied", as
   expect(
     screen.getByText(/未接続（既定拒否）・安全検査を実行できない資料は隔離され、検索には使われません/),
   ).toBeVisible();
-  expect(screen.getByText(/未実装・無効（既定拒否）/)).toBeVisible();
+  expect(
+    screen.getByText(/既定拒否（環境変数で明示設定されたコネクタのみ下の同期設定から利用可能）/),
+  ).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].path).toContain("/admin/storage");
 });
