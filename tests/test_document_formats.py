@@ -41,7 +41,7 @@ def client_for(service: Service) -> TestClient:
     )
 
 
-def format_row(extension: str, max_bytes: int = 262144) -> DocumentFormat:
+def format_row(extension: str, max_bytes: int = 10485760) -> DocumentFormat:
     """A single accepted-format table row, for adding or removing synthetic ones."""
     return DocumentFormat(
         extension=extension, kind="text", max_bytes=max_bytes, extractor="plaintext"
@@ -113,7 +113,7 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
     assert [row["extension"] for row in body["formats"]] == ["." + n for n in DEFAULT_ACCEPTED]
     by_ext = {row["extension"]: row for row in body["formats"]}
     for ext in (".txt", ".md", ".csv", ".json", ".yaml"):
-        assert by_ext[ext]["max_bytes"] == 262144
+        assert by_ext[ext]["max_bytes"] == 10485760
     for ext in (".docx", ".xlsx", ".pptx"):
         assert by_ext[ext]["kind"] == "document"
         assert by_ext[ext]["max_bytes"] == 10485760

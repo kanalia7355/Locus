@@ -91,19 +91,39 @@ def test_inventory_unsupported_format(service: Service) -> None:
 
 
 def test_inventory_too_large(service: Service) -> None:
-    """Content exceeding 256 KiB returns ``too_large``."""
+    """Content exceeding 10 MiB returns ``too_large``."""
     client = client_for(service)
     login(client)
 
     result = client.post(
         "/api/inventory",
-        json={"project_id": "project-a", "candidates": [{"name": "sample.txt", "size": 300_000}]},
+        json={
+            "project_id": "project-a",
+            "candidates": [{"name": "sample.txt", "size": 10_485_761}],
+        },
         headers=ORIGIN,
     )
     assert result.status_code == 200, result.text
     data = result.json()
     assert data["inventory"][0]["status"] == "too_large"
     assert data["summary"]["by_reason"]["too_large"] == 1
+
+
+def test_inventory_accepts_exactly_10mib_txt(service: Service) -> None:
+    """A .txt candidate at exactly the 10 MiB per-format limit is accepted."""
+    client = client_for(service)
+    login(client)
+
+    result = client.post(
+        "/api/inventory",
+        json={
+            "project_id": "project-a",
+            "candidates": [{"name": "sample.txt", "size": 10_485_760}],
+        },
+        headers=ORIGIN,
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["inventory"][0]["status"] == "accepted"
 
 
 def test_invalid_name_has_control_chars(service: Service) -> None:
@@ -447,7 +467,7 @@ def test_the_report_and_the_write_path_cannot_disagree(service: Service) -> None
         {"name": "accepted.txt", "size": 12},
         {"name": "picture.png", "size": 12},
         {"name": ".hidden.txt", "size": 12},
-        {"name": "huge.txt", "size": 262145},
+        {"name": "huge.txt", "size": 10_485_761},
     ]
     reported = client.post(
         "/api/inventory",

@@ -26,49 +26,99 @@ class DocumentFormat:
 # The one table to edit when the accepted format set changes. One row per
 # accepted format; adding or removing a row moves upload, inventory and the
 # formats API together.
+MAX_FORMAT_BYTES = 10_485_760
+
 SUPPORTED_FORMATS: list[DocumentFormat] = [
-    DocumentFormat(extension=".txt", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".md", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".csv", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(
+        extension=".txt", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(extension=".md", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(
+        extension=".csv", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
     # Structured text: extracted as human-readable flattened text, never raw markup.
-    DocumentFormat(extension=".json", kind="text", max_bytes=262144, extractor="json_text"),
-    DocumentFormat(extension=".yaml", kind="text", max_bytes=262144, extractor="yaml_text"),
-    DocumentFormat(extension=".yml", kind="text", max_bytes=262144, extractor="yaml_text"),
-    DocumentFormat(extension=".xml", kind="text", max_bytes=262144, extractor="xml_text"),
-    DocumentFormat(extension=".html", kind="text", max_bytes=262144, extractor="html_text"),
-    DocumentFormat(extension=".htm", kind="text", max_bytes=262144, extractor="html_text"),
-    DocumentFormat(extension=".toml", kind="text", max_bytes=262144, extractor="toml_text"),
-    DocumentFormat(extension=".ini", kind="text", max_bytes=262144, extractor="ini_text"),
+    DocumentFormat(
+        extension=".json", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="json_text"
+    ),
+    DocumentFormat(
+        extension=".yaml", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="yaml_text"
+    ),
+    DocumentFormat(
+        extension=".yml", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="yaml_text"
+    ),
+    DocumentFormat(extension=".xml", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="xml_text"),
+    DocumentFormat(
+        extension=".html", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="html_text"
+    ),
+    DocumentFormat(
+        extension=".htm", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="html_text"
+    ),
+    DocumentFormat(
+        extension=".toml", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="toml_text"
+    ),
+    DocumentFormat(extension=".ini", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="ini_text"),
     # Tabular and plain prose text.
-    DocumentFormat(extension=".tsv", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".rst", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".log", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(
+        extension=".tsv", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".rst", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".log", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
     # Source code treated as plain text.
-    DocumentFormat(extension=".py", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".js", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".ts", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".tsx", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".jsx", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".java", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".c", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".h", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".cpp", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".hpp", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".cs", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".go", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".rb", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".php", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".swift", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".kt", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".rs", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".sh", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".sql", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".css", kind="text", max_bytes=262144, extractor="plaintext"),
-    DocumentFormat(extension=".scss", kind="text", max_bytes=262144, extractor="plaintext"),
+    DocumentFormat(extension=".py", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".js", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".ts", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(
+        extension=".tsx", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".jsx", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".java", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(extension=".c", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".h", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(
+        extension=".cpp", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".hpp", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(extension=".cs", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".go", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".rb", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(
+        extension=".php", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".swift", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(extension=".kt", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".rs", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(extension=".sh", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"),
+    DocumentFormat(
+        extension=".sql", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".css", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
+    DocumentFormat(
+        extension=".scss", kind="text", max_bytes=MAX_FORMAT_BYTES, extractor="plaintext"
+    ),
     # Office OOXML (ZIP+XML). Extracted in the sandbox child process only.
-    DocumentFormat(extension=".docx", kind="document", max_bytes=10485760, extractor="docx_text"),
-    DocumentFormat(extension=".xlsx", kind="document", max_bytes=10485760, extractor="xlsx_text"),
-    DocumentFormat(extension=".pptx", kind="document", max_bytes=10485760, extractor="pptx_text"),
+    DocumentFormat(
+        extension=".docx", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="docx_text"
+    ),
+    DocumentFormat(
+        extension=".xlsx", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="xlsx_text"
+    ),
+    DocumentFormat(
+        extension=".pptx", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="pptx_text"
+    ),
 ]
 
 
