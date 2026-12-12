@@ -1,17 +1,18 @@
 ---
 id: T-AIC-008
 phase: phase-ai-connect
-status: review
+status: done
 assignee: opencode
 model: opencode/deepseek-v4.1-flash-free
 weight: heavy
-updated: 2026-12-12T18:07:31+09:00
-attempts: 1
+updated: 2026-12-12T18:10:39+09:00
+attempts: 2
 depends_on:
 allowed_paths: backend/app/provider_credentials.py, backend/app/service.py, backend/app/main.py, tests/test_user_provider_credentials.py
 test_cmd: python -m pytest tests/test_user_provider_credentials.py tests/test_agents_registry.py tests/test_api.py tests/test_security.py -q
 reviewer: opencode/iceman-free
 review_cycles: 1
+containment_stops: 0
 ---
 
 # Task `T-AIC-008`: 利用者別プロバイダ API キー暗号化保管庫（`user_provider_credentials`）と機械的ガード 4 種の実装

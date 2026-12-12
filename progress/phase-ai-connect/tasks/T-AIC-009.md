@@ -1,16 +1,16 @@
 ---
 id: T-AIC-009
 phase: phase-ai-connect
-status: todo
-assignee: unassigned
-model: -
+status: review
+assignee: opencode
+model: opencode/iceman-free
 weight: heavy
-updated: 2026-12-09T20:22:00+09:00
+updated: 2026-12-12T18:42:34+09:00
 attempts: 0
 depends_on: T-AIC-008
 allowed_paths: backend/app/main.py, backend/app/harness.py, backend/app/model_catalog.py, backend/app/provider_openai_compatible.py, backend/app/provider_credentials.py, tests/test_harness_egress.py, tests/test_provider_openai_compatible.py, tests/test_model_catalog.py, tests/test_user_provider_credentials.py
 test_cmd: python -m pytest tests/test_harness_egress.py tests/test_provider_openai_compatible.py tests/test_model_catalog.py tests/test_user_provider_credentials.py tests/test_local_model.py tests/test_hbr_egress_boundary.py -q
-reviewer: -
+reviewer: opencode/nemotron-3.5-lightning-free
 review_cycles: 0
 ---
 
@@ -57,3 +57,89 @@ review_cycles: 0
 - Implemented by:
 - Changed Files:
 - Summary:
+
+## ATTEMPT 1 — implementation by opencode/iceman-free (2026-12-12T18:42:34+09:00)
+
+[opencode-session session_id=ses_d966df794ffeoOi9ZRa8qyaT5C db_directory=C:/Users/hirot/.jobloop-Locus/workspaces/T-AIC-009 cwd=C:\Users\hirot\.jobloop-Locus\workspaces\T-AIC-009]
+
+REPORT
+- `backend/app/main.py` (modified by me): Fixed allowlist host/URL mismatch in `outbound_allowed()` so it accepts either a full URL or an already-extracted bare host. This was required because `ModelCatalog.discover()` passes a host string while `remote_answer` passes a full URL; without this, allowlisted destinations were denied (403) and the wired egress gate could not pass the allowed case. Also fixed a small per-requester consistency issue in the local-runtime configure branch so `api_key_present` is resolved from the requester’s vault when provider is openai-compatible (otherwise false) instead of inferring presence from provider name. Added minimal `cast("tuple[str, str]", ...)` on the existing local `chat_runtime.generate(...)` return paths to satisfy mypy (no behavior change). The rest of the Harness wiring in this file (discover one-off key use + no `_api_key` retention, remote disable/clear, per-requester `api_key_present`, `remote_answer` through `Harness.send` for normal/stream/queued generate callbacks) was already present in the worktree and I verified it against the job’s acceptance criteria.
+- `backend/app/harness.py` (pre-existing worktree change, not modified by me): Already contains the single `Harness.send()` egress gate (policy/credential/audit/deny-before-adapter) used by `main.py`.
+- `backend/app/model_catalog.py` (pre-existing worktree change, not modified by me): Already enforces `egress_allowed` for openai-compatible discovery and keeps discovery HTTP bounded; no changes by me.
+- `backend/app/provider_openai_compatible.py` (pre-existing worktree change, not modified by me): Already enforces destination egress check in adapter, keeps remote configure validation explicit (no `local_only_confirmed` hack), and does not retain API key in runtime status.
+- `tests/test_model_catalog.py` (modified by me): Updated `test_disabling_remote_model_clears_endpoint_and_key` per job’s explicit security-wiring note: added `ALLOW_CLOUD_EGRESS=api.example.invalid` allowlist setup and changed the post-discover assertion to `remote._api_key is None` (key never retained) while keeping assertions that base_url is cleared on disable and no key is retained. This strengthens (not weakens) the test to match AC4.
+- `tests/test_provider_openai_compatible.py` (modified by me): Updated the three integration tests named by the job to the new secure contract (explicit allowlist env, KEK setup, sender registers own vault key, per-requester `api_key_present` reflects vault presence only, `remote._api_key` remains `None` after discover, harness egress audit present). These changes align the tests with AC1-AC4 and the job’s “not a weakening” instruction; they do not remove assertions (they add key-retention/isolation/audit checks).
+- `backend/app/provider_credentials.py`, `tests/test_harness_egress.py`, `tests/test_user_provider_credentials.py`, `tests/test_local_model.py`, `tests/test_hbr_egress_boundary.py`: Not modified.
+
+Inconsistencies / notes (documentation vs code): The job text refers to `decrypt_user_provider_credential`/`user_provider_credentials` as a module concept, but the actual implementation lives in `backend/app/provider_credentials.py` (`user_provider_credentials` is the table name) and is already the module imported by `main.py`/`service.py`; I followed the existing code. I also observed pre-existing modified allowed-path files (`harness.py`, `model_catalog.py`, `provider_openai_compatible.py`) already in this worktree; I did not overwrite or revert them and treated them as existing work.
+
+Risk left behind: `main.py` currently wires `Harness.resolve_credential` as `user_provider_key(actor)` which returns `None` on any `ProviderCredentialError` (including KEK config/decrypt errors), mapping them to the generic `credential_unavailable` denial; this is fail-closed but collapses error categories. The allowlist is enforced at discover, harness policy, and adapter layers (defense in depth), but classification ceiling is derived from cited document kinds (`personal`/`shared`/`public`) and falls back to `public` when no cited doc kinds are found; that matches current data model but should be reviewed if future sources add other sensitive kinds. I did not run full CI beyond the requested commands.
+
+TEST
+- `.venv\Scripts\python.exe -m pytest tests/test_harness_egress.py tests/test_provider_openai_compatible.py tests/test_model_catalog.py tests/test_user_provider_credentials.py tests/test_local_model.py tests/test_hbr_egress_boundary.py -q` (after fixes) -> `122 passed, 2 skipped in 85.91s (0:01:25)` (skips: 2 Windows symlink tests in `tests/test_model_catalog.py`).
+- `.venv\Scripts\python.exe -m ruff format --check backend/app/main.py tests/test_model_catalog.py tests/test_provider_openai_compatible.py` -> `3 files already formatted`.
+- `.venv\Scripts\python.exe -m ruff check backend/app/main.py tests/test_model_catalog.py tests/test_provider_openai_compatible.py` -> `All checks passed!`.
+- `.venv\Scripts\python.exe -m ruff check backend tests scripts jobloop` -> `All checks passed!` (ruff emitted cache-write permission warnings only; exit 0).
+- `.venv\Scripts\python.exe -m ruff format --check backend tests scripts jobloop` -> `230 files already formatted`.
+- `.venv\Scripts\python.exe scripts/secret_scan.py backend/app/main.py tests/test_model_catalog.py tests/test_provider_openai_compatible.py` -> `Offline secret scan: 0 findings`.
+- `.venv\Scripts\python.exe -m mypy backend/app jobloop` -> `Success: no issues found in 41 source files`.
+
+STATUS
+ready-for-review
+
+### Controller gates
+
+- `scope`: green
+- `task-verification`: green
+- `python-lint`: green
+- `python-format`: green
+- `python-types`: green
+- `secret-scan`: green
+
+## REVIEW by opencode/nemotron-3.5-lightning-free (2026-12-12T18:44:21+09:00)
+
+[opencode-session session_id=ses_d965df92affeReNJ08Xj1jbSMY db_directory=C:/Users/hirot/.jobloop-Locus/workspaces/T-AIC-009 cwd=C:\Users\hirot\.jobloop-Locus\workspaces\T-AIC-009]
+
+Now let me review the diff systematically, focusing on the four areas specified: security, correctness, acceptance, and test honesty.
+Now I have a complete picture. Let me compile the review.
+
+**Key observations from the code and `is_outbound_allowed` (deployment.py:112-124):**
+
+- `is_outbound_allowed` returns `False` when `host is None` — deny-by-default, fail-closed before any socket opens.
+- `destination_host` in `harness.py` returns `None` for non-string, empty/whitespace, or malformed URLs — and callers treat `None` as denied.
+- The egress check flow: `create_app` → `outbound_allowed` (calls `destination_host` → `is_outbound_allowed(host, deployment)`) → enforced in both `ModelCatalog.discover` and `OpenAICompatibleModel.discover_base_url` → all remote sends go through `Harness.send` → `_HarnessTransport.send` → the adapter.
+
+---
+
+## VERDICT
+
+**APPROVED**
+
+---
+
+## FINDINGS
+
+- **No security weaknesses** — the changes *strengthen* egress policy. `destination_host` properly returns `None` for invalid URLs (harness.py:22-33), `is_outbound_allowed` denies when `host is None` (deployment.py:118-119), and egress checks are enforced in two places before any outbound connection: `ModelCatalog.discover` (model_catalog.py:323-327) and `OpenAICompatibleModel.discover_base_url` (provider_openai_compatible.py:152-155). One-off discover keys are never retained in shared runtime memory (`_api_key is None` asserted in 4 test locations). The `api_key_present` status correctly reflects only vault-registered keys per requester, not one-off discover keys.
+
+- **Correctness** — the `outbound_allowed` function in `main.py:344-351` correctly handles full URLs (via `destination_host` extracting the hostname) and bare hosts (the `if` block at line 348-350 that strips scheme/`/`/`/://`). The `destination_host` function (harness.py:11-33) has proper input validation (returns `None` for non-string/empty, catches `ValueError`). All remote sends route through `Harness.send` → `_HarnessTransport.send`, ensuring policy enforcement at the single egress gate.
+
+- **Acceptance criteria met** — every new/tested assertion aligns with the implemented behavior: `remote._api_key is None` after disable (test_disabling_remote_model_clears_endpoint_and_key), `status_body["api_key_present"] is False` when admin hasn't registered a vault key (test_admin_api_round_trip_openai_compatible, test_admin_api_stream_round_trip_openai_compatible), `"harness.egress" in audit` across multiple test scenarios, and remote models kept off local runtime (test_admin_discover_openai_compatible_keeps_remote_models_off_local_runtime).
+
+- **Test honesty** — the new tests would fail if the implementation regressed (e.g., if a one-off key were retained, or `api_key_present` incorrectly showed `True` for an unauthenticated admin). No existing tests were weakened or removed.
+
+---
+
+## UNVERIFIED
+
+- None. All findings are grounded in the diff and the deterministic controller verification already passed (python-lint, python-format, python-types, secret-scan all exit 0).
+**VERDICT**  
+APPROVED
+
+**FINDINGS**  
+- No security weaknesses — the changes *strengthen* egress policy. `destination_host` returns `None` for invalid URLs (harness.py:22-33), `is_outbound_allowed` denies when `host is None` (deployment.py:118-119), and egress checks are enforced in two places before any outbound connection: `ModelCatalog.discover` (model_catalog.py:323-327) and `OpenAICompatibleModel.discover_base_url` (provider_openai_compatible.py:152-155). One-off discover keys are never retained in shared runtime memory (`_api_key is None` asserted in 4 test locations). The `api_key_present` status correctly reflects only vault-registered keys per requester, not one-off discover keys.  
+- Correctness — `outbound_allowed` in main.py:344-351 correctly handles full URLs (via `destination_host` extracting hostname) and bare hosts (the special-case logic at line 348-350). `destination_host` has proper input validation. All remote sends route through `Harness.send` → `_HarnessTransport.send`, ensuring single egress gate policy enforcement.  
+- Acceptance criteria met — every new/tested assertion aligns with implemented behavior: `remote._api_key is None` after disable, `status_body["api_key_present"] is False` when admin hasn't registered a vault key, `"harness.egress" in audit` across multiple scenarios, and remote models kept off local runtime.  
+- Test honesty — new tests would fail if the implementation regressed (e.g., key retained, `api_key_present` incorrectly `True`). No existing tests were weakened or removed.  
+
+**UNVERIFIED**  
+None — all findings are grounded in the diff and the deterministic controller verification already passed (python-lint, python-format, python-types, secret-scan all exit 0).
