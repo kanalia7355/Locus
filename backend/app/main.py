@@ -116,9 +116,17 @@ class ConnectorSyncInput(Input):
     source: str = Field(default="", max_length=256)
 
 
+# 10 MiB = 10,485,760 B -> Base64 4/3 = 13,981,016 chars; margin: 14 MiB = 14,680,064 chars.
+MAX_UPLOAD_CONTENT_CHARS = 14_680_064
+# JSON wrapper included HTTP request-body limit for POST /api/documents (15 MB).
+MAX_UPLOAD_REQUEST_BYTES = 15_000_000
+# Default HTTP request-body limit for other mutating endpoints.
+DEFAULT_MAX_REQUEST_BYTES = 300_000
+
+
 class Upload(ProjectInput):
     name: str = Field(min_length=1, max_length=160)
-    content: str = Field(min_length=1, max_length=262144)
+    content: str = Field(min_length=1, max_length=MAX_UPLOAD_CONTENT_CHARS)
     kind: str = "personal"
     conversation_id: str | None = Field(default=None, max_length=64)
 
@@ -546,10 +554,15 @@ def create_app(
                     return JSONResponse(
                         {"detail": "許可された画面から操作してください"}, status_code=403
                     )
+                max_request_bytes = (
+                    MAX_UPLOAD_REQUEST_BYTES
+                    if request.method == "POST" and path == "/api/documents"
+                    else DEFAULT_MAX_REQUEST_BYTES
+                )
                 content = bytearray()
                 async for part in request.stream():
                     content.extend(part)
-                    if len(content) > 300_000:
+                    if len(content) > max_request_bytes:
                         return JSONResponse(
                             {"detail": "送信サイズが上限を超えています"}, status_code=413
                         )

@@ -1,4 +1,7 @@
+import base64
+import io
 import time
+import zipfile
 
 import pytest
 from app.main import create_app
@@ -324,6 +327,94 @@ def test_upload_quarantine_and_validation(service: Service) -> None:
     login(admin, "admin", "01")
     principal = service.authenticate(admin.cookies.get("locus_session"))
     assert service.storage_status(principal)["scanner_configured"] is False
+
+
+def _build_docx_of_size(target: int) -> bytes:
+    """Build a valid minimal .docx (ZIP_STORED) whose total size is exactly target bytes."""
+    base_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>{pad}</w:t></w:r></w:p></w:body></w:document>"
+    )
+
+    def make(pad: str) -> bytes:
+        xml = base_xml.format(pad=pad)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+            zf.writestr("[Content_Types].xml", "<Types/>")
+            zf.writestr("word/document.xml", xml)
+        return buf.getvalue()
+
+    current = make("A")
+    delta = target - len(current)
+    assert delta >= 0
+    result = make("A" * (1 + delta))
+    assert len(result) == target
+    return result
+
+
+def test_upload_accepts_10mib_docx_and_enforces_size_boundaries(service: Service) -> None:
+    client = client_for(service)
+    login(client)
+
+    # AC3: 10 MiB valid .docx (ZIP_STORED) accepted over real HTTP POST.
+    docx_bytes = _build_docx_of_size(10_485_760)
+    assert len(docx_bytes) == 10_485_760
+    encoded = base64.b64encode(docx_bytes).decode("ascii")
+    response = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "big.docx",
+            "content": encoded,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert response.status_code == 201, response.text
+    assert response.status_code not in {413, 422}
+    body = response.json()
+    assert body["name"] == "big.docx"
+
+    # AC4: content over MAX_UPLOAD_CONTENT_CHARS but HTTP body <= 15_000_000 => 422.
+    too_long_content = "A" * 14_680_065
+    over_limit = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "too-long.docx",
+            "content": too_long_content,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert over_limit.status_code == 422, over_limit.text
+
+    # AC4: HTTP body over MAX_UPLOAD_REQUEST_BYTES for /api/documents => 413.
+    huge_body = b"x" * 15_000_001
+    too_big = client.post(
+        "/api/documents",
+        content=huge_body,
+        headers={**ORIGIN, "Content-Type": "application/json"},
+    )
+    assert too_big.status_code == 413, too_big.text
+
+    # AC4: non-upload endpoint still enforces 300_000-byte limit.
+    assert client.post("/api/auth/logout", headers=ORIGIN, content="x" * 310_000).status_code == 413
+
+    # AC5: format-specific limit still enforced (txt > 262,144 bytes rejected).
+    txt_too_large = "A" * 262_145
+    txt_response = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "big.txt",
+            "content": txt_too_large,
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert txt_response.status_code == 422, txt_response.text
 
 
 class AcceptingScanner:
