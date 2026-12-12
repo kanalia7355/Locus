@@ -203,22 +203,30 @@ def summarise(result: subprocess.CompletedProcess[str]) -> str:
     return f"exit {result.returncode}\n{tail}\n{errors}".strip()
 
 
-INTERPRETER = re.compile(r"^(python3?|python3?\.exe)(?=\s|$)", re.IGNORECASE)
+INTERPRETER = re.compile(
+    r"(?P<prefix>(?:^|&&|\|\||[;|&])\s*)(?P<program>python3?(?:\.exe)?)(?=\s|$)",
+    re.IGNORECASE,
+)
 
 
 def with_interpreter(command: str, python: str) -> str:
-    """Bind a bare leading `python` to the interpreter the controller runs with.
+    """Bind every bare `python` in a recorded command to the controller's interpreter.
 
     A recorded command must not name an interpreter by absolute path: a worker
     reads its own job file, finds the path, and treats the checkout it points at
     as the project — which is how `T-PH6-103` came to edit the main checkout on
     2026-11-16. The file says `python`; the controller supplies the rest.
+
+    Every occurrence counts, not only the first: a `test_cmd` that chains mypy
+    and pytest with `&&` left the second `python` to PATH. On 2026-12-09 that
+    ran `pytest` under Python 3.10, which has no `enum.StrEnum`, so the gate
+    failed on the environment after `mypy` had already passed.
     """
     stripped = command.strip()
-    found = INTERPRETER.match(stripped)
-    if not found:
-        return stripped
-    return f'"{python}"{stripped[found.end() :]}'
+    quoted = f'"{python}"'
+    # A lambda, not a replacement template: a Windows path contains `\x`-like
+    # sequences that `re.sub` would read as escape references.
+    return INTERPRETER.sub(lambda found: found.group("prefix") + quoted, stripped)
 
 
 def run_command(name: str, command: str, *, cwd: Path, timeout: float, python: str = "") -> Gate:
@@ -329,7 +337,7 @@ def frontend_gates(
 
 
 def python_gates(worktree: Path, names: list[str], *, python: str, timeout: float) -> list[Gate]:
-    """Lint, format and secret-scan gates, run only when they apply."""
+    """Lint, format, type-check and secret-scan gates, run only when they apply."""
     targets = ["backend", "tests", "scripts", "jobloop"]
     gates: list[Gate] = []
     if any(name.endswith(".py") for name in names):
@@ -345,6 +353,17 @@ def python_gates(worktree: Path, names: list[str], *, python: str, timeout: floa
             run_argv(
                 "python-format",
                 [python, "-m", "ruff", "format", "--check", *targets],
+                cwd=worktree,
+                timeout=timeout,
+            )
+        )
+        # Same name and targets as `scripts/verify.py`: the CI-equivalent check
+        # had it, the controller did not, so nine `mypy --strict` errors in
+        # `backend/app` merged on 2026-12-09 with every gate green.
+        gates.append(
+            run_argv(
+                "python-types",
+                [python, "-m", "mypy", "backend/app", "jobloop"],
                 cwd=worktree,
                 timeout=timeout,
             )

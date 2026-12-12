@@ -85,6 +85,7 @@ class LocalModel:
         self.version = 0
         self.timeout_seconds = 30
         self.registered: dict[str, str] = {}
+        self.registered_sources: dict[str, str] = {}
 
     def configure(
         self,
