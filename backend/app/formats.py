@@ -119,6 +119,10 @@ SUPPORTED_FORMATS: list[DocumentFormat] = [
     DocumentFormat(
         extension=".pptx", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="pptx_text"
     ),
+    # PDF (text-layer extraction only; image/OCR is T-PH6-140).
+    DocumentFormat(
+        extension=".pdf", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="pdf_text"
+    ),
 ]
 
 
