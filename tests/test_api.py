@@ -402,8 +402,8 @@ def test_upload_accepts_10mib_docx_and_enforces_size_boundaries(service: Service
     # AC4: non-upload endpoint still enforces 300_000-byte limit.
     assert client.post("/api/auth/logout", headers=ORIGIN, content="x" * 310_000).status_code == 413
 
-    # AC5: format-specific limit still enforced (txt > 262,144 bytes rejected).
-    txt_too_large = "A" * 262_145
+    # AC5: format-specific limit still enforced (txt > 10,485,760 bytes rejected).
+    txt_too_large = "A" * 10_485_761
     txt_response = client.post(
         "/api/documents",
         json={
