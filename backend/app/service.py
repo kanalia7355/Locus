@@ -8,6 +8,7 @@ import math
 import os
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from collections import OrderedDict
@@ -15,13 +16,14 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol, cast
 from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import HTTPException
 
+from app import provider_credentials
 from app.connectors import CONNECTOR_FACTORIES, connector_for
 from app.connectors.base import SourceConnector, SourceObject
 from app.connectors.scheduler import DEFAULT_INTERVAL_SECONDS, SourceScheduler
@@ -721,6 +723,11 @@ class Service:
                 PRIMARY KEY (user_id)
             );
         """)
+        self._engine.apply_schema(provider_credentials.PROVIDER_CREDENTIAL_SCHEMA)
+        if not provider_credentials.provider_credential_schema_is_ciphertext_only(
+            cast(sqlite3.Connection, self._engine.conn)
+        ):
+            raise RuntimeError("user_provider_credentials schema is not ciphertext-only")
         chat_job_columns = self._engine.columns("chat_jobs")
         if "cancel_requested" not in chat_job_columns:
             self._engine.ensure_column(
@@ -4766,8 +4773,158 @@ class Service:
             db.execute("UPDATE users SET enabled=? WHERE id=?", (int(enabled), user_id))
             if not enabled:
                 db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+                # Disabling an account removes any ability to use its stored
+                # provider keys immediately; the rows stay for audit metadata.
+                now = time.time()
+                revoked = db.execute(
+                    "UPDATE user_provider_credentials SET state='revoked', "
+                    "revoked_at=COALESCE(revoked_at, ?), updated_at=? "
+                    "WHERE owner_user_id=? AND state='active'",
+                    (now, now, user_id),
+                ).rowcount
+                if revoked:
+                    self._audit(db, actor.id, "provider_credential.revoke_on_disable", user_id)
             self._audit(db, actor.id, "account.enable" if enabled else "account.disable", user_id)
             return self._public_user(user) | {"enabled": enabled}
+
+    # --- Per-user (A) provider API keys (T-AIC-008) --------------------------
+
+    @staticmethod
+    def _provider_credential_metadata_row(db: StorageConnection, credential_id: str) -> Any:
+        return db.execute(
+            "SELECT id,provider_id,display_label,state,cipher_alg,kek_version,"
+            "created_at,updated_at,revoked_at,last_used_at "
+            "FROM user_provider_credentials WHERE id=?",
+            (credential_id,),
+        ).fetchone()
+
+    def create_provider_credential(
+        self,
+        token: str | None,
+        *,
+        provider_id: str,
+        secret: str,
+        display_label: str | None = None,
+    ) -> Json:
+        with self.db() as db:
+            actor = self._authenticate(db, token)
+            try:
+                provider_credentials.validate_provider_id(provider_id)
+            except ValueError:
+                fail(422, "このプロバイダ種別は利用者資格情報に登録できません")
+            if (
+                not isinstance(secret, str)
+                or not secret
+                or len(secret) > provider_credentials.MAX_SECRET_LENGTH
+            ):
+                fail(422, "APIキーが不正です")
+            if display_label is not None and (
+                not isinstance(display_label, str)
+                or len(display_label) > provider_credentials.MAX_LABEL_LENGTH
+            ):
+                fail(422, "表示名が不正です")
+            label = display_label.strip() if display_label else None
+            credential_id = uid()
+            now = time.time()
+            try:
+                material = provider_credentials.encrypt_provider_secret(
+                    secret,
+                    owner_user_id=actor.id,
+                    provider_id=provider_id,
+                    credential_id=credential_id,
+                )
+            except provider_credentials.ProviderKekConfigurationError:
+                fail(503, "暗号鍵の設定に問題があります")
+            db.execute(
+                "INSERT INTO user_provider_credentials "
+                "(id,owner_user_id,provider_id,display_label,secret_ciphertext,cipher_alg,"
+                "kek_version,nonce,aad_scope,state,created_at,updated_at,revoked_at,"
+                "last_used_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,'active',?,?,NULL,NULL)",
+                (
+                    credential_id,
+                    actor.id,
+                    provider_id,
+                    label,
+                    material.ciphertext,
+                    material.cipher_alg,
+                    material.kek_version,
+                    material.nonce,
+                    material.aad_scope,
+                    now,
+                    now,
+                ),
+            )
+            self._audit(db, actor.id, "provider_credential.create", credential_id)
+            row = self._provider_credential_metadata_row(db, credential_id)
+        return provider_credentials.credential_metadata(row)
+
+    def list_provider_credentials(self, token: str | None) -> list[Json]:
+        with self.db() as db:
+            actor = self._authenticate(db, token)
+            rows = db.execute(
+                "SELECT id,provider_id,display_label,state,cipher_alg,kek_version,"
+                "created_at,updated_at,revoked_at,last_used_at "
+                "FROM user_provider_credentials WHERE owner_user_id=? "
+                "ORDER BY created_at,id",
+                (actor.id,),
+            ).fetchall()
+            self._audit(db, actor.id, "provider_credential.list", "")
+            return [provider_credentials.credential_metadata(row) for row in rows]
+
+    def revoke_provider_credential(self, token: str | None, credential_id: str) -> Json:
+        with self.db() as db:
+            actor = self._authenticate(db, token)
+            row = db.execute(
+                "SELECT owner_user_id,state FROM user_provider_credentials WHERE id=?",
+                (credential_id,),
+            ).fetchone()
+            if row is None or row["owner_user_id"] != actor.id:
+                self._audit(db, actor.id, "provider_credential.revoke", credential_id, "denied")
+                db.commit()
+                fail(404, "資格情報が見つかりません")
+            now = time.time()
+            if row["state"] == "active":
+                db.execute(
+                    "UPDATE user_provider_credentials SET state='revoked',revoked_at=?,"
+                    "updated_at=? WHERE id=? AND owner_user_id=? AND state='active'",
+                    (now, now, credential_id, actor.id),
+                )
+            self._audit(db, actor.id, "provider_credential.revoke", credential_id)
+            metadata_row = self._provider_credential_metadata_row(db, credential_id)
+        return provider_credentials.credential_metadata(metadata_row)
+
+    def decrypt_provider_credential(
+        self,
+        token: str | None,
+        *,
+        credential_id: str | None = None,
+        provider_id: str | None = None,
+    ) -> str:
+        """Authorised owner-only read used by future server-side HTTP calls."""
+        target = credential_id or provider_id or ""
+        with self.db() as db:
+            actor = self._authenticate(db, token)
+            try:
+                return provider_credentials.decrypt_user_provider_credential(
+                    db,
+                    requester_user_id=actor.id,
+                    credential_id=credential_id,
+                    provider_id=provider_id,
+                )
+            except provider_credentials.ProviderKekConfigurationError:
+                fail(503, "暗号鍵の設定に問題があります")
+            except (
+                provider_credentials.ProviderCredentialAccessDenied,
+                provider_credentials.ProviderCredentialNotFound,
+            ):
+                self._audit(db, actor.id, "provider_credential.use", target, "denied")
+                db.commit()
+                fail(404, "資格情報が見つかりません")
+            except provider_credentials.ProviderCredentialDecryptError:
+                self._audit(db, actor.id, "provider_credential.use", target, "denied")
+                db.commit()
+                fail(400, "資格情報を復号できません")
 
     # --- Data retention notice and admin-only manual deletion (DATA-015) -------
 
