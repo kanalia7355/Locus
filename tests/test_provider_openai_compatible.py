@@ -398,9 +398,18 @@ def test_api_key_not_in_exception_or_instance_after_failure():
     assert canary not in str(runtime.status())
 
 
-def test_admin_api_round_trip_openai_compatible(service: Service) -> None:
+def test_admin_api_round_trip_openai_compatible(
+    service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+    import os
+
     secret = "sk-synthetic-03-not-a-real-key"
     calls: list[httpx.Request] = []
+    monkeypatch.setenv("ALLOW_CLOUD_EGRESS", "api.example.invalid")
+    monkeypatch.setenv(
+        "LOCUS_PROVIDER_KEK", base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    )
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
@@ -464,6 +473,8 @@ def test_admin_api_round_trip_openai_compatible(service: Service) -> None:
     assert discovered["sources"][0]["status"] == "complete"
     candidate = discovered["models"][0]["id"]
     assert discovered["models"][0]["source_id"] == "openai-compatible"
+    # One-off discover key is never retained in shared runtime memory.
+    assert remote._api_key is None
 
     configured = admin.put(
         "/api/admin/models/runtime",
@@ -476,9 +487,23 @@ def test_admin_api_round_trip_openai_compatible(service: Service) -> None:
     assert runtime_status.status_code == 200
     status_body = runtime_status.json()
     assert status_body["provider"] == "openai-compatible"
-    assert status_body["api_key_present"] is True
+    # Admin passed a one-off discover key but did not register a vault key; the
+    # per-requester presence flag reflects the vault only.
+    assert status_body["api_key_present"] is False
     assert status_body["model"] == "gpt-4o-mini"
     assert secret not in json.dumps(status_body)
+
+    # The sender (alice) registers her own key; the harness resolves it per user.
+    registered = alice.post(
+        "/api/provider-credentials",
+        headers=ORIGIN,
+        json={
+            "provider_id": "openai-compatible",
+            "display_label": "synthetic",
+            "secret": secret,
+        },
+    )
+    assert registered.status_code == 201, registered.text
 
     service.seed_synthetic("alice", "project-a")
     conversation = alice.post(
@@ -496,6 +521,7 @@ def test_admin_api_round_trip_openai_compatible(service: Service) -> None:
     audit = admin.get("/api/admin/audit").text
     assert "model.configure" in audit
     assert "remote-model-runtime" in audit
+    assert "harness.egress" in audit
     assert secret not in audit
 
     # Key must not appear in runtime/catalog responses.
@@ -504,9 +530,18 @@ def test_admin_api_round_trip_openai_compatible(service: Service) -> None:
     assert secret not in runtime_status.text
 
 
-def test_admin_api_stream_round_trip_openai_compatible(service: Service) -> None:
+def test_admin_api_stream_round_trip_openai_compatible(
+    service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+    import os
+
     secret = "sk-synthetic-04-not-a-real-key"
     calls: list[httpx.Request] = []
+    monkeypatch.setenv("ALLOW_CLOUD_EGRESS", "api.example.invalid")
+    monkeypatch.setenv(
+        "LOCUS_PROVIDER_KEK", base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    )
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
@@ -565,6 +600,7 @@ def test_admin_api_stream_round_trip_openai_compatible(service: Service) -> None
     )
     assert discover.status_code == 200, discover.text
     candidate = discover.json()["models"][0]["id"]
+    assert remote._api_key is None
 
     configured = admin.put(
         "/api/admin/models/runtime",
@@ -572,6 +608,17 @@ def test_admin_api_stream_round_trip_openai_compatible(service: Service) -> None
         json={"candidate_id": candidate, "local_only_confirmed": False, "timeout_seconds": 30},
     )
     assert configured.status_code == 200, configured.text
+
+    registered = alice.post(
+        "/api/provider-credentials",
+        headers=ORIGIN,
+        json={
+            "provider_id": "openai-compatible",
+            "display_label": "synthetic",
+            "secret": secret,
+        },
+    )
+    assert registered.status_code == 201, registered.text
 
     service.seed_synthetic("alice", "project-a")
     conversation = alice.post(
@@ -604,12 +651,14 @@ def test_admin_api_stream_round_trip_openai_compatible(service: Service) -> None
     assert runtime_status.status_code == 200
     status_body = runtime_status.json()
     assert status_body["provider"] == "openai-compatible"
-    assert status_body["api_key_present"] is True
+    # Presence is per-requester; admin never registered a vault key.
+    assert status_body["api_key_present"] is False
     assert secret not in json.dumps(status_body)
 
     audit = admin.get("/api/admin/audit").text
     assert "model.configure" in audit
     assert "remote-model-runtime" in audit
+    assert "harness.egress" in audit
     assert secret not in audit
     assert secret not in discover.text
     assert secret not in configured.text
@@ -618,8 +667,10 @@ def test_admin_api_stream_round_trip_openai_compatible(service: Service) -> None
 
 def test_admin_discover_openai_compatible_keeps_remote_models_off_local_runtime(
     service: Service,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     secret = "sk-synthetic-04-not-a-real-key"
+    monkeypatch.setenv("ALLOW_CLOUD_EGRESS", "api.example.invalid")
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "GET" and str(request.url) == "https://api.example.invalid/v1/models":
@@ -661,6 +712,8 @@ def test_admin_discover_openai_compatible_keeps_remote_models_off_local_runtime(
     assert body["sources"][0]["status"] == "complete"
     candidate = body["models"][0]["id"]
     assert body["models"][0]["source_id"] == "openai-compatible"
+    # One-off discover key is never retained in shared runtime memory.
+    assert remote._api_key is None
 
     # Remote candidates belong to the remote runtime only; the local runtime
     # registry must stay empty so external models never pollute local state.
@@ -680,7 +733,8 @@ def test_admin_discover_openai_compatible_keeps_remote_models_off_local_runtime(
     assert runtime_status.status_code == 200
     status_body = runtime_status.json()
     assert status_body["provider"] == "openai-compatible"
-    assert status_body["api_key_present"] is True
+    # Presence is per-requester; no vault key was registered by this admin.
+    assert status_body["api_key_present"] is False
     assert status_body["model"] == "gpt-4o-mini"
     assert secret not in json.dumps(status_body)
     assert secret not in discover.text

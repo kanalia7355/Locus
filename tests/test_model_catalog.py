@@ -430,8 +430,11 @@ def test_openai_compatible_skips_malformed_items() -> None:
     assert secret not in json.dumps(result)
 
 
-def test_disabling_remote_model_clears_endpoint_and_key(service: Service) -> None:
+def test_disabling_remote_model_clears_endpoint_and_key(
+    service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
     secret = "sk-synthetic-04-not-a-real-key"
+    monkeypatch.setenv("ALLOW_CLOUD_EGRESS", "api.example.invalid")
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "GET" and str(request.url) == "https://api.example.invalid/v1/models":
@@ -472,8 +475,9 @@ def test_disabling_remote_model_clears_endpoint_and_key(service: Service) -> Non
     )
     assert configured.status_code == 200, configured.text
     assert configured.json()["enabled"] is True
+    # The one-off discover key must never be retained in shared runtime memory.
     assert remote._base_url == "https://api.example.invalid/v1"
-    assert remote._api_key == secret
+    assert remote._api_key is None
 
     disabled = admin.put(
         "/api/admin/models/runtime",

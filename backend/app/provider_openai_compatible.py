@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from app.harness import destination_host
 from app.service import fail
 
 REQUEST_SECONDS = 30.0
@@ -54,8 +55,17 @@ class _Slots:
 
 
 class OpenAICompatibleModel:
-    def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        egress_allowed: Callable[[str], bool] | None = None,
+    ) -> None:
         self.transport = transport
+        # Injected by the composition root: transport stays policy-free, but a
+        # caller that supplies the deployment's allowlist gets it enforced here
+        # as a second layer behind the harness.
+        self.egress_allowed = egress_allowed
         self.lock = _Slots(1)
         self.settings_lock = threading.RLock()
         self.model: str | None = None
@@ -69,23 +79,25 @@ class OpenAICompatibleModel:
     def configure(
         self,
         candidate: str | None,
-        local_only: bool,
+        *,
         timeout_seconds: int = 30,
         slots: int | None = None,
     ) -> dict[str, Any]:
+        """Select a discovered remote candidate, or disable the runtime.
+
+        Remote candidates are validated on their own terms: the candidate must be
+        one discovery registered and its name must be an allowed identifier.
+        There is no local-only confirmation to fake; outbound policy belongs to
+        the harness and the deployment allowlist, not to this adapter.
+        """
         with self.settings_lock:
             if type(timeout_seconds) is not int or timeout_seconds not in {30, 120}:
                 fail(422, "待機時間は30秒または120秒を指定してください")
             if slots is not None and (type(slots) is not int or not 1 <= slots <= MAX_SLOTS):
                 fail(422, f"同時実行数は1〜{MAX_SLOTS}本の整数で指定してください")
             model = self.registered.get(candidate or "")
-            if candidate is not None and (
-                not local_only
-                or not model
-                or not re.fullmatch(r"[\w./:-]{1,200}", model)
-                or "cloud" in model.lower()
-            ):
-                fail(422, "確認済みのローカルOllamaモデルを選択してください")
+            if candidate is not None and (not model or not re.fullmatch(r"[\w./:-]{1,200}", model)):
+                fail(422, "discovery で登録済みの候補を選択してください")
             if slots is not None:
                 self.lock.set_total(slots)
             self.model = model if candidate is not None else None
@@ -135,6 +147,10 @@ class OpenAICompatibleModel:
             fail(422, "待機時間は30秒または120秒を指定してください")
         if not isinstance(base_url, str) or not base_url.strip():
             fail(422, "接続先を指定してください")
+        if self.egress_allowed is not None and not self.egress_allowed(
+            destination_host(base_url) or ""
+        ):
+            fail(403, "外部送信は許可されていません")
         if not isinstance(api_key, str) or not api_key.strip():
             fail(422, "APIキーを指定してください")
         if not self.lock.acquire(blocking=False):

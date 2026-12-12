@@ -10,7 +10,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -26,10 +26,13 @@ from app.credentials import save_token
 from app.deployment import (
     is_client_allowed,
     is_host_allowed,
+    is_outbound_allowed,
     load_deployment_config,
 )
+from app.harness import Harness, destination_host
 from app.local_model import LocalModel
 from app.model_catalog import ModelCatalog
+from app.provider_credentials import ProviderCredentialError, decrypt_user_provider_credential
 from app.provider_openai_compatible import OpenAICompatibleModel
 from app.scanner import scanner_from_environment
 from app.service import (
@@ -241,6 +244,46 @@ def _cookie_attrs(*, secure: bool) -> dict[str, Any]:
     }
 
 
+class _HarnessTransport:
+    """Transport-only remote adapter behind ``Harness.send``.
+
+    The harness decides policy, resolves the sender's own credential and audits
+    the outcome; this object only carries the already-approved send to the
+    OpenAI-compatible adapter.
+    """
+
+    def __init__(
+        self,
+        runtime: OpenAICompatibleModel,
+        base_url: str | None,
+        timeout_seconds: int,
+    ) -> None:
+        self._runtime = runtime
+        self._base_url = base_url
+        self._timeout_seconds = timeout_seconds
+
+    def send(
+        self,
+        *,
+        actor: str,
+        workspace: str,
+        model: str,
+        text: str,
+        citations: Any,
+        on_delta: Callable[[str], None] | None,
+        credential: str,
+    ) -> Any:
+        return self._runtime.generate(
+            model,
+            text,
+            citations,
+            timeout_seconds=self._timeout_seconds,
+            on_delta=on_delta,
+            base_url=self._base_url,
+            api_key=credential,
+        )
+
+
 def cookie(response: Response, token: str, *, secure: bool = False) -> None:
     response.set_cookie(
         COOKIE,
@@ -271,19 +314,22 @@ def create_app(
     catalog = model_catalog or ModelCatalog()
     runtime = local_model or LocalModel()
     remote_runtime = remote_model or OpenAICompatibleModel()
+    # The adapter stays transport-only, so the deployment allowlist is injected
+    # here as a second layer behind the harness.
+    remote_runtime.egress_allowed = lambda host: is_outbound_allowed(host, deployment)
 
     class _ChatRuntimeProxy:
+        """Read-through handle to whichever adapter is currently active.
+
+        Module sends never reach the remote adapter through this proxy: an
+        external answer only leaves via ``Harness.send``.
+        """
+
         def __init__(self, active: LocalModel | OpenAICompatibleModel) -> None:
             self.active = active
 
         def __getattr__(self, name: str) -> Any:
             return getattr(self.active, name)
-
-        def generate(self, *args: Any, **kwargs: Any) -> tuple[str, str]:
-            if self.active is remote_runtime:
-                kwargs.setdefault("base_url", getattr(remote_runtime, "_base_url", None))
-                kwargs.setdefault("api_key", getattr(remote_runtime, "_api_key", None))
-            return self.active.generate(*args, **kwargs)
 
     chat_runtime = _ChatRuntimeProxy(remote_model or runtime)
 
@@ -298,6 +344,103 @@ def create_app(
         with target.settings_lock:
             target._base_url = None
             target._api_key = None
+
+    def outbound_allowed(url_or_host: str | None) -> bool:
+        """Whether the deployment allowlist permits this outbound destination.
+
+        Accepts either a full URL or a bare host name. An unparseable value has
+        no host and is therefore denied.
+        """
+        host = destination_host(url_or_host)
+        if host is None and isinstance(url_or_host, str) and url_or_host.strip():
+            # Catalog passes an already-extracted host; accept the bare host too.
+            candidate = url_or_host.strip()
+            if "://" not in candidate and "/" not in candidate:
+                host = candidate
+        return is_outbound_allowed(host, deployment)
+
+    def provider_key_present(db: Any, user_id: str) -> bool:
+        """Presence only: the stored key value is never read or returned."""
+        row = db.execute(
+            "SELECT id FROM user_provider_credentials "
+            "WHERE owner_user_id=? AND provider_id='openai-compatible' AND state='active' "
+            "ORDER BY created_at DESC, id DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+        return row is not None
+
+    def user_provider_key(user_id: str) -> str | None:
+        """Decrypt only the sender's own active key; there is no admin bypass."""
+        with svc.db() as db:
+            try:
+                return decrypt_user_provider_credential(
+                    db, requester_user_id=user_id, provider_id="openai-compatible"
+                )
+            except ProviderCredentialError:
+                return None
+
+    def record_egress(
+        db: Any, actor: str, operation: str, target: str, outcome: str = "ok"
+    ) -> None:
+        # Harness audits carry identifiers only; question, citation and key text
+        # never reach this target string.
+        with svc.db() as conn:
+            svc._audit(conn, actor, operation, target, outcome)
+
+    def classification_ceiling(db: Any, citations: list[dict[str, Any]]) -> str:
+        """Highest sensitivity among the referenced documents."""
+        kinds: set[str] = set()
+        for citation in citations:
+            document_id = citation.get("document_id")
+            if not isinstance(document_id, str):
+                continue
+            row = db.execute("SELECT kind FROM documents WHERE id=?", (document_id,)).fetchone()
+            if row is not None:
+                kinds.add(str(row["kind"]))
+        if "personal" in kinds or "attachment" in kinds:
+            return "personal"
+        if "shared" in kinds:
+            return "research_shared"
+        return "public"
+
+    def remote_answer(
+        *,
+        actor: Principal,
+        conversation: str,
+        model: str,
+        text: str,
+        citations: list[dict[str, Any]],
+        timeout_seconds: int,
+        on_delta: Callable[[str], None] | None,
+    ) -> tuple[str, str]:
+        """Send one external answer through the single harness egress gate."""
+        base_url = remote_runtime._base_url
+        with svc.db() as db:
+            workspace = str(svc._conversation(db, actor, conversation)["project_id"])
+            ceiling = classification_ceiling(db, citations)
+
+        def get_policy(_workspace: str) -> dict[str, Any]:
+            return {
+                "classification_ceiling": ceiling,
+                "egress_mode": "allowlisted" if outbound_allowed(base_url) else "local_only",
+            }
+
+        harness = Harness(
+            get_policy=get_policy,
+            adapter=_HarnessTransport(remote_runtime, base_url, timeout_seconds),
+            resolve_credential=user_provider_key,
+            audit=record_egress,
+            db=svc.conn,
+        )
+        result = harness.send(
+            actor=actor.id,
+            workspace=workspace,
+            model=model,
+            text=text,
+            citations=citations,
+            on_delta=on_delta,
+        )
+        return cast("tuple[str, str]", result)
 
     stop = asyncio.Event()
 
@@ -602,7 +745,20 @@ def create_app(
                 # configured; the guard keeps that invariant enforced at the type level.
                 fail(422, "ローカルモデルが有効になっていません")
             try:
-                return chat_runtime.generate(model, text, citations, timeout_seconds=seconds)
+                if chat_runtime.active is remote_runtime:
+                    return remote_answer(
+                        actor=user,
+                        conversation=conversation,
+                        model=model,
+                        text=text,
+                        citations=citations,
+                        timeout_seconds=seconds,
+                        on_delta=None,
+                    )
+                return cast(
+                    "tuple[str, str]",
+                    chat_runtime.generate(model, text, citations, timeout_seconds=seconds),
+                )
             except HTTPException as exc:
                 # Only the busy-slot signal becomes a queued dialogue; other
                 # failures keep their existing synchronous behavior.
@@ -687,12 +843,25 @@ def create_app(
             if not model:
                 fail(422, "ローカルモデルが有効になっていません")
             try:
-                return chat_runtime.generate(
-                    model,
-                    text,
-                    citations,
-                    timeout_seconds=seconds,
-                    on_delta=on_delta if fragments else None,
+                if chat_runtime.active is remote_runtime:
+                    return remote_answer(
+                        actor=user,
+                        conversation=conversation,
+                        model=model,
+                        text=text,
+                        citations=citations,
+                        timeout_seconds=seconds,
+                        on_delta=on_delta if fragments else None,
+                    )
+                return cast(
+                    "tuple[str, str]",
+                    chat_runtime.generate(
+                        model,
+                        text,
+                        citations,
+                        timeout_seconds=seconds,
+                        on_delta=on_delta if fragments else None,
+                    ),
                 )
             except HTTPException as exc:
                 if exc.status_code == 429 and exc.detail == "モデルは処理中です":
@@ -927,10 +1096,17 @@ def create_app(
     def discover_models(data: ModelDiscovery, request: Request, user: AdminActor) -> dict[str, Any]:
         if not user.system_admin:
             fail(403, "管理権限が必要です")
+        # A submitted key is used for this inventory call only. Without one the
+        # requesting administrator's own registered key may be borrowed; either
+        # way the plaintext never stays on the remote runtime.
+        api_key = data.api_key
+        if "openai-compatible" in data.sources and not api_key:
+            api_key = user_provider_key(user.id)
         result = catalog.discover(
             data.sources,
             base_url=data.base_url,
-            api_key=data.api_key,
+            api_key=api_key,
+            egress_allowed=outbound_allowed,
         )
         # Recheck after local I/O before returning privileged inventory metadata.
         try:
@@ -981,8 +1157,8 @@ def create_app(
                 remote_runtime.registered_sources = remote_sources
                 if data.base_url:
                     remote_runtime._base_url = data.base_url
-                if data.api_key:
-                    remote_runtime._api_key = data.api_key
+                # The one-off inventory key is never retained in shared memory.
+                remote_runtime._api_key = None
         return result
 
     @app.get("/api/admin/models/runtime")
@@ -1002,9 +1178,13 @@ def create_app(
                 source = "ollama"
             provider = "openai-compatible" if source == "openai-compatible" else "ollama"
             status["provider"] = provider
-            # api_key_present: true only for remote (openai-compatible) sources.
-            # Never include the actual key value.
-            status["api_key_present"] = provider == "openai-compatible"
+            # api_key_present: whether the *requester* has an active key on file
+            # for an external model. Presence only; the value is never returned.
+            if provider == "openai-compatible":
+                with svc.db() as db:
+                    status["api_key_present"] = provider_key_present(db, user.id)
+            else:
+                status["api_key_present"] = False
         elif "api_key_present" in status:
             # Unconfigured: answer with the same item set a never-configured
             # runtime produces, for local and remote alike. The remote adapter
@@ -1028,9 +1208,16 @@ def create_app(
                 # Disable the currently active runtime and forget any remote
                 # endpoint/key it discovered, so nothing privileged survives.
                 target = chat_runtime.active
-                result = target.configure(None, False, data.timeout_seconds, data.slots)
                 if target is remote_runtime:
-                    clear_remote_runtime_credentials()
+                    result = remote_runtime.configure(None, slots=data.slots)
+                else:
+                    result = runtime.configure(
+                        None, data.local_only_confirmed, data.timeout_seconds, data.slots
+                    )
+                    # A remote endpoint discovered earlier must not outlive a
+                    # switch back to (or a disable from) the local runtime.
+                    remote_runtime.configure(None, slots=data.slots)
+                clear_remote_runtime_credentials()
                 if not result.get("model"):
                     # A disabled runtime answers with the unconfigured shape, the
                     # same item set a never-configured runtime produces.
@@ -1040,33 +1227,43 @@ def create_app(
                 )
                 svc._audit(db, current.id, "model.configure", audit_target)
                 return result
-            local_only_confirmed = data.local_only_confirmed
             if source == "openai-compatible":
-                # Remote: confirm if candidate exists in registered list.
                 if data.candidate_id not in (getattr(remote_runtime, "registered", {}) or {}):
                     fail(422, "候補が見つかりません。discovery で登録してください。")
-                # Use True for the local_only check so the existing configure path
-                # accepts the model (name regex and "cloud" check still apply).
-                local_only_confirmed = True
                 result = remote_runtime.configure(
-                    data.candidate_id, local_only_confirmed, data.timeout_seconds, data.slots
+                    data.candidate_id,
+                    timeout_seconds=data.timeout_seconds,
+                    slots=data.slots,
                 )
                 chat_runtime.active = remote_runtime
                 svc._audit(db, current.id, "model.configure", "remote-model-runtime")
                 if result.get("model"):
                     result["provider"] = "openai-compatible"
-                    result["api_key_present"] = True
+                    # Presence only, and only for the requesting admin's own
+                    # vault entry: the value never leaves the vault.
+                    result["api_key_present"] = provider_key_present(db, current.id)
                 return result
             result = runtime.configure(
-                data.candidate_id, local_only_confirmed, data.timeout_seconds, data.slots
+                data.candidate_id,
+                data.local_only_confirmed,
+                data.timeout_seconds,
+                data.slots,
             )
+            # Switching to a local model resets the remote adapter's discovered
+            # endpoint and key so a later send cannot reuse them.
+            remote_runtime.configure(None, slots=data.slots)
+            clear_remote_runtime_credentials()
             chat_runtime.active = runtime
             svc._audit(db, current.id, "model.configure", "local-model-runtime")
             if result.get("model"):
                 registered_sources = getattr(runtime, "registered_sources", {}) or {}
                 src = registered_sources.get(result["model"], "ollama")
                 result["provider"] = "openai-compatible" if src == "openai-compatible" else "ollama"
-                result["api_key_present"] = result["provider"] == "openai-compatible"
+                result["api_key_present"] = (
+                    provider_key_present(db, current.id)
+                    if result["provider"] == "openai-compatible"
+                    else False
+                )
             return result
 
     @app.put("/api/admin/users/{user_id}/enabled")
