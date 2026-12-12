@@ -93,7 +93,9 @@ DOCKER_CLIENT_FAILURE_EXIT_CODES: frozenset[int] = frozenset({125, 126, 127})
 # scripts at runtime. Data only - the main process never imports these.
 # sys.stdlib_module_names decides what counts as stdlib; everything else used
 # by an extractor must be declared here.
-EXTRACTOR_REQUIRED_PACKAGES: frozenset[str] = frozenset({"yaml", "defusedxml", "pypdf"})
+EXTRACTOR_REQUIRED_PACKAGES: frozenset[str] = frozenset(
+    {"yaml", "defusedxml", "pypdf", "PIL", "pytesseract"}
+)
 
 # Third-party packages present in DEFAULT_DOCKER_IMAGE. python:3.13-slim ships
 # only the standard library, so extractors that need EXTRACTOR_REQUIRED_PACKAGES
@@ -145,6 +147,11 @@ def _make_minimal_env() -> dict[str, str]:
         value = os.environ.get(key)
         if value is not None:
             env[key] = value
+    # Explicit tesseract binary path for image_ocr (test hook / operator override).
+    # Not a secret; only forwarded when set.
+    tesseract_cmd = os.environ.get("LOCUS_TESSERACT_CMD")
+    if tesseract_cmd:
+        env["LOCUS_TESSERACT_CMD"] = tesseract_cmd
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
@@ -364,13 +371,23 @@ def _interpret(outcome: _Outcome, sandbox: str, guarantees: dict[str, str]) -> S
         candidates.append("抽出本文が空です")
 
     success = outcome.exit_code == 0 and not outcome.exceeded and not body_missing
+    error_message = "; ".join(candidates)[:200] if candidates else None
+    if not success and outcome.stderr:
+        # Surface a short stderr hint for diagnosable extractor failures (e.g. missing tesseract).
+        # Keep it bounded and avoid overriding the primary failure category.
+        hint = " ".join(outcome.stderr.strip().split())[:200]
+        if hint:
+            if error_message:
+                error_message = f"{error_message}; {hint}"[:400]
+            else:
+                error_message = hint[:400]
     return SandboxResult(
         success=success,
         content=outcome.stdout if success else None,
         sandbox=sandbox,
         guarantees=base,
         exit_code=outcome.exit_code,
-        error_message="; ".join(candidates)[:200] if candidates else None,
+        error_message=error_message,
         bytes_read=outcome.bytes_read,
     )
 
@@ -1114,6 +1131,74 @@ def main():
 main()
 """
 
+IMAGE_OCR_EXTRACTOR_SOURCE: str = """\
+import io, json, os, shutil, sys
+
+MAX_IMAGE_PIXELS = 89_478_485  # explicit upper limit (Pillow default) against decompression bombs
+
+def _fail(reason):
+    sys.stderr.write(reason + "\\n")
+    sys.stderr.flush()
+    print(json.dumps({"body": None, "error": reason}), flush=True)
+    raise SystemExit(2)
+
+def main():
+    raw = sys.stdin.buffer.read()
+    try:
+        from PIL import Image
+    except Exception:
+        _fail("tesseract_not_installed: PIL unavailable")
+
+    try:
+        Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+        with Image.open(io.BytesIO(raw)) as img:
+            # Force decode to reject corrupt/disguised payloads and enforce pixel limit.
+            img.load()
+            image = img.copy()
+    except Exception:
+        # Broken/disguised image or decompression-bomb guard.
+        print(json.dumps({"body": None}), flush=True)
+        return
+
+    try:
+        import pytesseract
+        from pytesseract import TesseractNotFoundError
+    except Exception:
+        _fail("tesseract_not_installed: pytesseract unavailable")
+
+    cmd = os.environ.get("LOCUS_TESSERACT_CMD") or shutil.which("tesseract")
+    if not cmd:
+        _fail("tesseract_not_installed: tesseract binary not found")
+    pytesseract.pytesseract.tesseract_cmd = cmd
+
+    try:
+        text = pytesseract.image_to_string(image)
+    except TesseractNotFoundError:
+        _fail("tesseract_not_installed: tesseract binary not found")
+    except Exception as exc:
+        # If the command is missing/unexecutable, surface as tesseract_not_installed.
+        msg = str(exc).lower()
+        missing = (
+            "not found" in msg
+            or "not installed" in msg
+            or "no such file" in msg
+        )
+        if "tesseract" in msg and missing:
+            _fail("tesseract_not_installed: " + str(exc))
+        print(json.dumps({"body": None}), flush=True)
+        return
+
+    if text is None or not str(text).strip():
+        # Empty/whitespace OCR result must not become ready.
+        print(json.dumps({"body": None}), flush=True)
+        return
+
+    body = str(text).strip()
+    print(json.dumps({"body": body}), flush=True)
+
+main()
+"""
+
 INI_TEXT_EXTRACTOR_SOURCE: str = """\
 import configparser, json, sys
 
@@ -1163,6 +1248,7 @@ EXTRACTOR_SOURCE: dict[str, str] = {
     "xlsx_text": XLSX_TEXT_EXTRACTOR_SOURCE,
     "pptx_text": PPTX_TEXT_EXTRACTOR_SOURCE,
     "pdf_text": PDF_TEXT_EXTRACTOR_SOURCE,
+    "image_ocr": IMAGE_OCR_EXTRACTOR_SOURCE,
     "infinite_loop": """\
 import sys, json
 # Synthetic infinite-loop extractor – will be killed by timeout.

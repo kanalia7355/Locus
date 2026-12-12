@@ -466,6 +466,7 @@ def test_the_report_and_the_write_path_cannot_disagree(service: Service) -> None
     candidates = [
         {"name": "accepted.txt", "size": 12},
         {"name": "picture.png", "size": 12},
+        {"name": "archive.exe", "size": 12},
         {"name": ".hidden.txt", "size": 12},
         {"name": "huge.txt", "size": 10_485_761},
     ]
@@ -478,7 +479,8 @@ def test_the_report_and_the_write_path_cannot_disagree(service: Service) -> None
     verdicts = {item["name"]: item["status"] for item in reported.json()["inventory"]}
     assert verdicts == {
         "accepted.txt": "accepted",
-        "picture.png": "unsupported_format",
+        "picture.png": "accepted",
+        "archive.exe": "unsupported_format",
         ".hidden.txt": "invalid_name",
         "huge.txt": "too_large",
     }
