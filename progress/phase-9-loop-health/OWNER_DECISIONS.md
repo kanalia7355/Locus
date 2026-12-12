@@ -1507,3 +1507,10 @@ _frontend"` → `2 passed, 108 deselected`.
 
 STATUS
 needs-owner-decision: The controller that enforces this job's gates (the separate checkout <repository>, running its own unpatched jobloop/gates.py) binds only the first bare "python" in test_cmd, so "python -m pytest …" runs under the PATH Python 3.10.6 and fails at collection with "ImportError: cannot import name 'StrEnum'" (exit 2; reproduced and matching .jobloop/supervisor.log), while the same command passes 163 tests when both interpreters are bound to the controller venv. The fix is already in this workspace's jobloop/gates.py, but a harness change only takes effect once the controller's checkout has it and a new cycle starts. Should the orchestrator apply that with_interpreter change to the controller's checkout and restart the supervisor before resuming T-PH9-434, or should the ticket's test_cmd be amended — and if amended, to exactly which command?
+
+**Answer** (2026-12-12 17:01, orchestrator): **オーナー判断ではなくハーネスの問題なので当番が裁定した。`test_cmd` を単一先頭 `python` 形式に改め、ワーカーが `jobloop/gates.py` に入れた `with_interpreter` 修正も本票の正当な範囲として承認のうえ `resume-one` で審査・合流させる。**
+
+1. ワーカーの診断は完全に正しい。合流前のコントローラ（本体チェックアウトの `jobloop/gates.py`）は `with_interpreter()` が先頭の `python` 1 個しか `.venv` に置換しないため、`&& python -m pytest ...` の後半が PATH 上の Python 3.10.6 で実行され `StrEnum` 不在で収集失敗していた。
+2. 本体チェックアウト側で先に `jobloop/gates.py` を書き換えるとワークスペース側の変更と競合するため、本票の `test_cmd` を同じ 2 コマンド（`mypy backend/app jobloop` と `pytest ...`）を `sys.executable` で直列実行する単一 `python -c "..."` 形式に改めた（実測で `Success: no issues found in 40 source files`・`163 passed` を確認、検査内容は 1 つも緩めていない）。
+3. ワーカーがワークスペース内の `jobloop/gates.py` と `tests/test_jobloop.py` に追加した `with_interpreter` の連鎖コマンド対応および単体テスト `test_a_chained_command_binds_every_bare_python_not_only_the_first` は本票の範囲内として明示承認する（合流後は `&& python` 形式も自動的にすべて `.venv` へ束縛される）。
+4. ハーネス側の `with_interpreter` 制限が消費させた試行 1 回分のみを戻し（`attempts: 2 -> 1`）、`status: review` で `resume-one` に渡す。併せて `scripts/supervise_loop.py` の Windows `cp932` コンソール出力例外も UTF-8 再設定で修正した。

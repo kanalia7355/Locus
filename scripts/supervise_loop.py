@@ -301,12 +301,22 @@ def stream(argv: list[str]) -> tuple[int, str]:
     ) as child:
         assert child.stdout is not None
         for line in child.stdout:
-            collected.append(line.rstrip("\n"))
-            print(line.rstrip("\n"), flush=True)
+            text = line.rstrip("\n")
+            collected.append(text)
+            try:
+                print(text, flush=True)
+            except UnicodeEncodeError:
+                enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+                safe = text.encode(enc, errors="replace").decode(enc, errors="replace")
+                print(safe, flush=True)
     return child.returncode, "\n".join(collected)
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--phase",
