@@ -9,8 +9,10 @@ import stat
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
@@ -25,6 +27,14 @@ MAX_DEPTH = 5
 def reparse(path: Path) -> bool:
     info = path.lstat()
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
+
+
+def _destination_host(url: str) -> str | None:
+    """Host an outbound inventory URL targets; None means unparseable."""
+    try:
+        return urlsplit(url.strip()).hostname
+    except ValueError:
+        return None
 
 
 def local_volume(path: Path) -> bool:
@@ -302,6 +312,7 @@ class ModelCatalog:
         *,
         base_url: str | None = None,
         api_key: str | None = None,
+        egress_allowed: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
         selected = list(dict.fromkeys(sources))
         allowed = {"ollama", *self.roots}
@@ -309,6 +320,11 @@ class ModelCatalog:
             allowed = allowed | {"openai-compatible"}
         if not selected or not set(selected) <= allowed:
             raise HTTPException(422, "検出する場所を選択してください")
+        if "openai-compatible" in selected and base_url:
+            # Deny before any socket is opened: an unlisted destination must
+            # never receive the one-off inventory request.
+            if egress_allowed is not None and not egress_allowed(_destination_host(base_url) or ""):
+                raise HTTPException(403, "外部送信は許可されていません")
         if not self.lock.acquire(blocking=False):
             raise HTTPException(409, "モデルの検出中です。完了後に更新してください")
         try:

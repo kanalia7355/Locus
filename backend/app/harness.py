@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.service import fail
 
@@ -18,6 +19,20 @@ _KNOWN_CLASSIFICATIONS = frozenset({"public", "personal", "research_shared", "co
 # Recognized future egress mode; the DB schema currently constrains persisted
 # values to local_only, so this is only reachable through injected policy.
 _ALLOWED_EGRESS_MODES = frozenset({"allowlisted"})
+
+
+def destination_host(url: str | None) -> str | None:
+    """Return the host an outbound URL would reach, or None when it is unclear.
+
+    The allowlist check needs the host alone: a URL with no scheme (or with a
+    malformed authority) yields None here, which callers treat as denied.
+    """
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        return urlsplit(url.strip()).hostname
+    except ValueError:
+        return None
 
 
 def _no_credential(_actor: str) -> str | None:
