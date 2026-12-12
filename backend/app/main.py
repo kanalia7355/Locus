@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -214,6 +217,12 @@ class AdapterBindingInput(Input):
     adapter_id: str = Field(min_length=1, max_length=64)
 
 
+class ProviderCredentialInput(Input):
+    provider_id: str = Field(min_length=1, max_length=64)
+    display_label: str | None = Field(default=None, max_length=128)
+    secret: str = Field(min_length=1, max_length=4096)
+
+
 class RetentionConfigInput(Input):
     retention_days: int = Field(strict=True)
 
@@ -339,6 +348,24 @@ def create_app(
         openapi_url=None,
     )
     app.state.service = svc
+
+    @app.exception_handler(RequestValidationError)
+    async def provider_credential_validation_error(
+        request: Request, exc: RequestValidationError
+    ) -> Response:
+        # Pydantic echoes rejected values in ``input``/``ctx``. A submitted
+        # provider secret must never come back out, so the credential routes
+        # return the same 422 shape without those fields.
+        path = request.url.path
+        if path != "/api/provider-credentials" and not path.startswith(
+            "/api/provider-credentials/"
+        ):
+            return await request_validation_exception_handler(request, exc)
+        details = [
+            {key: value for key, value in error.items() if key not in {"input", "ctx"}}
+            for error in exc.errors()
+        ]
+        return JSONResponse({"detail": jsonable_encoder(details)}, status_code=422)
 
     def _registry_admin_authenticate(db: Any, token: str | None) -> Principal:
         try:
@@ -473,6 +500,25 @@ def create_app(
             COOKIE,
             **_cookie_attrs(secure=deployment.cookie_secure),
         )
+
+    @app.get("/api/provider-credentials")
+    def list_provider_credentials(request: Request) -> list[dict[str, Any]]:
+        return svc.list_provider_credentials(request.cookies.get(COOKIE))
+
+    @app.post("/api/provider-credentials", status_code=201)
+    def create_provider_credential(
+        data: ProviderCredentialInput, request: Request
+    ) -> dict[str, Any]:
+        return svc.create_provider_credential(
+            request.cookies.get(COOKIE),
+            provider_id=data.provider_id,
+            secret=data.secret,
+            display_label=data.display_label,
+        )
+
+    @app.delete("/api/provider-credentials/{credential_id}")
+    def revoke_provider_credential(credential_id: str, request: Request) -> dict[str, Any]:
+        return svc.revoke_provider_credential(request.cookies.get(COOKIE), credential_id)
 
     @app.get("/api/projects")
     def projects(user: Actor) -> list[dict[str, Any]]:
