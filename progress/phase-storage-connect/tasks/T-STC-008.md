@@ -1,17 +1,17 @@
 ---
 id: T-STC-008
 phase: phase-storage-connect
-status: todo
-assignee: unassigned
-model: -
+status: review
+assignee: opencode
+model: opencode/iceman-free
 weight: medium
-updated: 2026-12-09T20:22:00+09:00
-attempts: 0
+updated: 2026-12-12T19:04:14+09:00
+attempts: 1
 depends_on:
 allowed_paths: frontend/src/SettingsDialog.tsx, frontend/src/AdminSettings.tsx, frontend/src/ConnectorSettings.tsx, frontend/src/AdminSettings.test.tsx, frontend/src/ConnectorSettings.test.tsx
 test_cmd: npm --prefix frontend run test -- --run src/ConnectorSettings.test.tsx src/AdminSettings.test.tsx src/App.test.tsx
-reviewer: -
-review_cycles: 0
+reviewer: opencode/nemotron-3.5-lightning-free
+review_cycles: 1
 ---
 
 # Task `T-STC-008`: 設定画面「保存先」タブへの `ConnectorSettings` および OAuth 同意開始導線（Google Drive / Box）の組み込み
@@ -55,3 +55,175 @@ review_cycles: 0
 - Implemented by:
 - Changed Files:
 - Summary:
+
+## ATTEMPT 1 — implementation by opencode/iceman-free (2026-12-12T18:56:51+09:00)
+
+[opencode-session session_id=ses_d965c177effe9vFWKxHcz5axxQ db_directory=C:/Users/hirot/.jobloop-Locus/workspaces/T-STC-008 cwd=C:\Users\hirot\.jobloop-Locus\workspaces\T-STC-008]
+
+REPORT
+- frontend/src/SettingsDialog.tsx: imported `ConnectorSettings` and, for admin users on the `storage` tab, rendered both `<AdminStorage />` and `<ConnectorSettings initialProjectId={project?.id ?? ""} />` so the settings dialog shows the storage status panel and the storage connector/sync settings together (matches the job’s required wiring; storage tab visibility rules unchanged).
+- frontend/src/AdminSettings.tsx (`AdminStorage`): updated the “外部保存先” paragraph to remove the misleading “未実装” claim and state the accurate posture (“既定拒否（環境変数で明示設定されたコネクタのみ下の同期設定から利用可能）…”), keeping the existing “既定拒否”/`sqlite`/scanner status behavior intact.
+- frontend/src/AdminSettings.test.tsx: updated the “shows local storage status…” expectation to match the new accurate “外部保存先” text while still asserting the “既定拒否” guidance remains present.
+- frontend/src/ConnectorSettings.tsx: added optional `onNavigate?: (url: string) => void` prop; added OAuth start flow for OAuth-capable connectors (`google_drive` → provider `gdrive`, `box` → provider `box`) by calling `api` with `/oauth/start?...` (since the client helper prefixes `/api`), building redirect URI as `http(s)://127.0.0.1[:port]/api/oauth/callback`, validating returned `authorization_url` uses `http:`/`https:` (rejecting others and showing `role="alert"`), then navigating via `onNavigate` or `window.location.assign`; added OAuth start buttons in the connector list for `google_drive`/`box` only (no button for `local_folder`); no tokens/secrets displayed.
+- frontend/src/ConnectorSettings.test.tsx: added tests for OAuth buttons presence/absence, correct provider+`127.0.0.1` redirect behavior with navigation via `onNavigate`, rejection of non-`http(s)` `authorization_url` with `role="alert"`, and API error showing `role="alert"` (plus existing sync tests kept).
+
+- Inconsistency found between documentation and code: none observed in the edited files beyond the previously misleading UI text in `AdminStorage` (“未実装・無効”) which this change corrects to match the implemented connector UI/sync behavior. (No other doc/code mismatches were changed or introduced by this task.)
+
+- Risks left behind: OAuth navigation is performed by redirect/`window.location.assign` (or test-injected `onNavigate`) after URL scheme validation; if backend returns an unexpected but `http(s)` URL, navigation will still occur (mitigated by scheme allowlist). `frontend-test:e2e` (Playwright) was not run in this environment as part of this session’s commands; CI/controller e2e/typecheck/lint gates should still be relied upon per job instructions. No backend/Python files were changed, so ruff/secret-scan behavior for Python paths is unchanged by these edits.
+
+TEST
+- npm --prefix frontend run test -- --run src/ConnectorSettings.test.tsx src/AdminSettings.test.tsx src/App.test.tsx
+  - Result: passed (3 test files, 65 tests passed). (Vitest v5.0.5)
+- npm --prefix frontend run typecheck
+  - Result: passed (exit 0; `tsc -b`).
+- npm --prefix frontend run lint
+  - Result: passed (exit 0; `eslint . --max-warnings 0`).
+
+STATUS
+ready-for-review
+
+### Controller gates
+
+- `scope`: green
+- `task-verification`: green
+- `secret-scan`: green
+- `frontend-free-ports`: green
+- `frontend-typecheck`: green
+- `frontend-lint`: green
+- `frontend-test:e2e`: green
+
+## REVIEW by opencode/nemotron-3.5-lightning-free (2026-12-12T18:57:38+09:00)
+
+[opencode-session session_id=ses_d9650e512ffebY9nNMkGBYEk8T db_directory=C:/Users/hirot/.jobloop-Locus/workspaces/T-STC-008 cwd=C:\Users\hirot\.jobloop-Locus\workspaces\T-STC-008]
+
+Looking at the diff, let me review the changes systematically.
+I have now reviewed all the changed files. Let me summarize my analysis.
+
+**Review of all changed files:**
+
+1. **`frontend/src/AdminSettings.tsx`** (line 603): Updated the external storage status text from `未実装・無効（既定拒否）。` to `既定拒否（環境変数で明示設定されたコネクタのみ下の同期設定から利用可能）。` — a descriptive UI text update that accurately reflects the new behavior.
+
+2. **`frontend/src/AdminSettings.test.tsx`** (lines 349-351): Updated the test expectation to match the new text — correct and consistent.
+
+3. **`frontend/src/ConnectorSettings.tsx`**: Added OAuth functionality:
+   - `onNavigate` prop for controlling navigation after auth
+   - `startOAuth("gdrive" | "box")` async function that constructs a redirect URI from `window.location`, calls `/oauth/start?provider=...&redirect_uri=...`, validates the returned URL starts with `http:` or `https:`, and either calls `onNavigate(url)` or `window.location.assign(url)`
+   - Google Drive and Box OAuth buttons rendered per connector
+   - The existing sync target selection button is preserved when `serverReportedPresence && anyConfigured`
+
+4. **`frontend/src/ConnectorSettings.test.tsx`**: Added 5 new tests:
+   - "shows OAuth start buttons for google_drive and box and none for local_folder"
+   - "starts OAuth for google_drive with provider=gdrive and navigates to http(s) authorization_url"
+   - "starts OAuth for box with provider=box"
+   - "rejects non-http(s) authorization_url and shows alert"
+   - "shows alert when /api/oauth/start returns error"
+
+5. **`frontend/src/SettingsDialog.tsx`** (lines 310-312): Added `ConnectorSettings` import and rendering within the storage tab.
+
+**Test results:** The controller evidence confirms `65/65 tests passed` across all three test files.
+
+**Security review:**
+- URL scheme validation blocks `javascript:` URLs and other non-http(s) redirects
+- Error from `/api/oauth/start` (403) shows an alert and prevents navigation
+- The `onNavigate` callback is properly typed and optional
+- No credential inputs are exposed; credentials remain environment-managed
+
+**Correctness:** All new tests exercise the OAuth flow end-to-end with proper mock setups. The `startOAuth` function correctly validates URLs and handles both the `onNavigate` and `window.location.assign` code paths.
+
+**No existing tests were weakened.** The single modified test expectation in `AdminSettings.test.tsx` simply reflects the updated UI text.
+
+VERDICT: APPROVED
+
+FINDINGS: none
+
+UNVERIFIED: none (all 65 tests pass deterministically per controller evidence; code is fully reviewable)
+
+## ATTEMPT 2 — implementation by opencode/iceman-free (2026-12-12T19:04:14+09:00)
+
+[opencode-session session_id=ses_d96502ee1ffePnRrvxpfLb56D7 db_directory=C:/Users/hirot/.jobloop-Locus/workspaces/T-STC-008 cwd=C:\Users\hirot\.jobloop-Locus\workspaces\T-STC-008]
+
+REPORT
+- frontend/src/SettingsDialog.tsx: Verified existing attempt-1 change (already present in workspace). Imports `ConnectorSettings` and, when `activeTab === "storage" && user.system_admin`, renders `<AdminStorage />` followed by `<ConnectorSettings initialProjectId={project?.id ?? ""} />` so the “保存先” tab shows both the storage status region and the connector settings region. No change to tab visibility rules (storage tab still gated by `user.system_admin`).
+- frontend/src/AdminSettings.tsx: Verified existing attempt-1 change. `AdminStorage` keeps `aria-label="保存先設定"`, shows `status.backend` (`sqlite`) and `scannerStatusText(status)` including “既定拒否”; updated the “外部保存先” paragraph to the accurate text “既定拒否（環境変数で明示設定されたコネクタのみ下の同期設定から利用可能）…” (removing the misleading “未実装・無効” claim). No other behavior change.
+- frontend/src/AdminSettings.test.tsx: Verified existing attempt-1 test update. Adjusted the expectation to the new accurate “外部保存先” text while preserving the “既定拒否” assertion.
+- frontend/src/ConnectorSettings.tsx: Verified existing attempt-1 change. Added optional `onNavigate` prop and `startOAuth("gdrive" | "box")` which builds a loopback redirect URI as `http(s)://127.0.0.1[:port]/api/oauth/callback` (port preserved, host normalized to 127.0.0.1), calls `GET /api/oauth/start?provider=...&redirect_uri=...` via `api(...)`, rejects non-`http:`/`https:` `authorization_url` with an `alert` error, navigates via `onNavigate` or `window.location.assign`, and surfaces API errors as `role="alert"`. Added OAuth start buttons only for `google_drive` (provider `gdrive`) and `box` (provider `box`); no button for `local_folder`; no token/secret input or display.
+- frontend/src/ConnectorSettings.test.tsx: Verified existing attempt-1 tests covering OAuth button presence/absence, gdrive/box start requests (provider + `127.0.0.1` redirect_uri) and navigation on valid http(s) URL, rejection of `javascript:` URL with alert, and 403/error response showing alert without navigation.
+- No code changes were made by me in this attempt; I verified the existing workspace changes against the acceptance criteria and re-ran the required checks.
+
+- Inconsistency between documentation and code (observed): `AdminStorage` previously claimed “外部保存先: 未実装・無効…” while the backend connector/sync endpoints and connector UI existed; the current change aligns the UI text with actual behavior (connector usable only when explicitly configured server-side via env, OAuth start available from UI). No other doc/code inconsistency found in the touched files.
+
+- Risk left behind: I did not run `frontend-test:e2e` (Playwright) locally; controller gates include it. `scripts/secret_scan.py` invoked as `python ...` fails on this machine because system Python 3.10.6 lacks `detect_secrets` (“Secret scanner failed; review local tool setup”), but the same scan passes with `.venv\Scripts\python.exe` (0 findings) for the changed files; controller environment may differ.
+
+TEST
+- `npm --prefix frontend run test -- --run src/ConnectorSettings.test.tsx src/AdminSettings.test.tsx src/App.test.tsx` (exit 0)
+  - Result: 3 test files passed, 65 tests passed (Vitest v5.0.5).
+- `npm --prefix frontend run typecheck` (exit 0)
+  - Result: passed (`tsc -b`).
+- `npm --prefix frontend run lint` (exit 0)
+  - Result: passed (`eslint . --max-warnings 0`).
+- `python scripts/secret_scan.py frontend/src/SettingsDialog.tsx frontend/src/AdminSettings.tsx frontend/src/ConnectorSettings.tsx frontend/src/AdminSettings.test.tsx frontend/src/ConnectorSettings.test.tsx` (exit 1)
+  - Result: `Secret scanner failed; review local tool setup.` (system Python 3.10.6; missing detect_secrets).
+- `.venv\Scripts\python.exe scripts/secret_scan.py frontend/src/SettingsDialog.tsx frontend/src/AdminSettings.tsx frontend/src/ConnectorSettings.tsx frontend/src/AdminSettings.test.tsx frontend/src/ConnectorSettings.test.tsx` (exit 0)
+  - Result: `Offline secret scan: 0 findings`.
+- `python -m ruff check backend tests scripts jobloop` (exit 0)
+  - Result: `All checks passed!`
+- `python -m ruff format --check backend tests scripts jobloop` (exit 0)
+  - Result: `230 files already formatted`
+
+STATUS
+ready-for-review
+
+### Controller gates
+
+- `scope`: green
+- `task-verification`: green
+- `secret-scan`: green
+- `frontend-free-ports`: green
+- `frontend-typecheck`: green
+- `frontend-lint`: green
+- `frontend-test:e2e`: green
+
+## REVIEW by opencode/nemotron-3.5-lightning-free (2026-12-12T19:05:07+09:00)
+
+[opencode-session session_id=ses_d964a24f8ffe9rh0sY6iKUWeY7 db_directory=C:/Users/hirot/.jobloop-Locus/workspaces/T-STC-008 cwd=C:\Users\hirot\.jobloop-Locus\workspaces\T-STC-008]
+
+# Review: T-STC-008 Storage Connector Settings
+
+I've reviewed all changed files against the acceptance criteria and security boundaries. Here is my analysis:
+
+## VERDICT
+**APPROVED**
+
+## FINDINGS
+- **none** — no material issues found
+
+The changes are properly scoped and correct:
+
+1. **`AdminSettings.tsx`** (line 603): Text updated from "未実装・無効（既定拒否”。" to "既定拒否（環境変数で明示設定されたコネクタのみ下の同期設定から利用可能）。" — correctly makes the default-deny nature of external storage explicit, consistent with the scanner status text above it.
+
+2. **`ConnectorSettings.tsx`**: Added OAuth flow for `google_drive` and `box` connectors with proper validation:
+   - `startOAuth` function constructs redirect URI from `window.location`, calls `/oauth/start?provider=...&redirect_uri=...`
+   - Validates returned URL starts with `http:` or `https:` (rejects `javascript:` URLs with error)
+   - Uses `onNavigate` callback when provided, otherwise `window.location.assign`
+   - OAuth buttons only rendered for `google_drive` and `box`; `local_folder` has no OAuth button (correct)
+
+3. **`ConnectorSettings.test.tsx`**: 5 new tests covering:
+   - OAuth button visibility per connector type
+   - OAuth start with correct provider/redirect_uri parameters
+   - Non-http(s) URL rejection with alert
+   - API error handling with alert
+
+4. **`AdminSettings.test.tsx`**: Test updated to expect the new external storage status text alongside the existing scanner status text — both are displayed in `AdminStorage`.
+
+5. **`SettingsDialog.tsx`**: Added `ConnectorSettings` import and renders it in the storage tab alongside `AdminStorage`, with `initialProjectId={project?.id ?? ""}`.
+
+**Security checks passed:**
+- OAuth URL validation prevents `javascript:` injection
+- No permission checks weakened
+- `onNavigate` callback pattern gives parent control over navigation
+- Default-deny text makes security posture explicit
+
+All 65 existing tests pass (verified in controller evidence).
+
+## UNVERIFIED
+Nothing to report — all changes are within the specified scope and test results are deterministic.
