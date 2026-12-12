@@ -679,13 +679,15 @@ def test_extractor_required_packages_declared_as_data() -> None:
     """AC1: required extraction-image packages are declared as code-readable data."""
     required = app.sandbox.EXTRACTOR_REQUIRED_PACKAGES
     assert isinstance(required, frozenset)
-    assert required == frozenset({"yaml", "defusedxml", "pypdf"})
+    assert required == frozenset({"yaml", "defusedxml", "pypdf", "PIL", "pytesseract"})
 
     # The declaration is data in one place, not an import of the packages.
     mod_vars = vars(app.sandbox)
     assert "yaml" not in mod_vars
     assert "defusedxml" not in mod_vars
     assert "pypdf" not in mod_vars
+    assert "PIL" not in mod_vars
+    assert "pytesseract" not in mod_vars
 
 
 def test_extractor_source_imports_match_declared_packages() -> None:
@@ -860,6 +862,98 @@ def test_pdf_extractor_parent_process_never_imports_pypdf() -> None:
     env["PYTHONPATH"] = os.pathsep.join(["backend", "."])
     proc = subprocess.run(  # noqa: S603
         [sys.executable, "-c", check, pdf_b64],
+        capture_output=True,
+        text=True,
+        cwd=os.getcwd(),
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert payload["ok"] is True
+    assert payload["leaked"] == []
+
+
+def test_image_ocr_extractor_source_uses_pil_and_pytesseract_in_sandbox_only() -> None:
+    """AC5: image_ocr extractor declares PIL/pytesseract and reads bytes in child process only."""
+    assert "image_ocr" in app.sandbox.EXTRACTOR_SOURCE
+    src = app.sandbox.EXTRACTOR_SOURCE["image_ocr"]
+    assert "PIL" in src
+    assert "pytesseract" in src
+    assert "sys.stdin.buffer.read()" in src
+    assert "json.dumps" in src
+    assert "tesseract_not_installed" in src
+    assert "MAX_IMAGE_PIXELS" in src
+
+    import backend.app.formats as formats_mod
+    import backend.app.service as service_mod
+
+    for mod in (formats_mod, service_mod, app.sandbox):
+        mod_vars = vars(mod)
+        assert "pytesseract" not in mod_vars
+        assert "PIL" not in mod_vars
+        assert "Image" not in mod_vars
+
+
+def test_image_ocr_parent_process_never_imports_pil_or_pytesseract() -> None:
+    """AC5: parent process never imports PIL/pytesseract during image OCR extraction."""
+    import os
+    import subprocess
+    import sys
+    import textwrap
+
+    # Build a tiny PNG in a helper subprocess (so this process doesn't import PIL).
+    build = textwrap.dedent(
+        """
+        import base64, io
+        from PIL import Image
+        img = Image.new('RGB', (10, 10), color=(255, 255, 255))
+        buf = io.BytesIO()
+        img.save(buf, format='PNG')
+        print(base64.b64encode(buf.getvalue()).decode())
+        """
+    )
+    made = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", build],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert made.returncode == 0, made.stderr
+    png_b64 = made.stdout.strip()
+
+    check = textwrap.dedent(
+        """
+        import base64, json, os, sys
+        img_bytes = base64.b64decode(sys.argv[1])
+        # Ensure tesseract is not found (no stub on PATH).
+        os.environ['PATH'] = ''
+        os.environ.pop('LOCUS_TESSERACT_CMD', None)
+        import app.sandbox as sandbox
+        import app.formats as formats
+        import app.service as service
+        result = sandbox.extract_with_sandbox('image_ocr', img_bytes, timeout=30.0)
+        # Tesseract missing must be an explicit failure, not silent empty success.
+        assert result.success is False, result.error_message
+        assert result.content is None
+        assert result.error_message is not None
+        assert 'tesseract_not_installed' in result.error_message
+        leaked = [
+            name for name in sys.modules
+            if name == 'PIL' or name.startswith('PIL.')
+            or name == 'pytesseract' or name.startswith('pytesseract.')
+        ]
+        for mod in (sandbox, formats, service):
+            assert 'PIL' not in vars(mod)
+            assert 'pytesseract' not in vars(mod)
+            assert 'Image' not in vars(mod)
+        print(json.dumps({'leaked': leaked, 'ok': True}))
+        """
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(["backend", "."])
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", check, png_b64],
         capture_output=True,
         text=True,
         cwd=os.getcwd(),

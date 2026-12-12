@@ -1,5 +1,7 @@
 import base64
 import io
+import os
+import sys
 import zipfile
 from pathlib import Path
 
@@ -88,6 +90,11 @@ DEFAULT_ACCEPTED = [
     "xlsx",
     "pptx",
     "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
 ]
 
 
@@ -118,6 +125,10 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
         assert by_ext[ext]["kind"] == "document"
         assert by_ext[ext]["max_bytes"] == 10485760
     assert by_ext[".pdf"]["extractor"] == "pdf_text"
+    for ext in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
+        assert by_ext[ext]["kind"] == "image"
+        assert by_ext[ext]["max_bytes"] == 10485760
+        assert by_ext[ext]["extractor"] == "image_ocr"
     assert {row["extractor"] for row in body["formats"]} <= {
         "plaintext",
         "json_text",
@@ -130,6 +141,7 @@ def test_default_formats_api_lists_the_shipped_table(service: Service) -> None:
         "xlsx_text",
         "pptx_text",
         "pdf_text",
+        "image_ocr",
     }
     anonymous = client_for(service)
     assert anonymous.get("/api/formats").status_code == 401
@@ -357,7 +369,74 @@ def _build_pdf(pages: list[str]) -> bytes:
     return buf.getvalue()
 
 
-def _sample_content(extractor: str) -> tuple[str, str]:
+def _build_image(fmt: str, *, text_hint: str = "ocr-text") -> bytes:
+    """Build a tiny valid image dynamically (no committed binary fixture).
+
+    The pixels encode no text; OCR result is controlled by the tesseract stub.
+    """
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (64, 32), color=(255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((2, 2, 60, 30), outline=(0, 0, 0))
+    draw.text((6, 10), text_hint[:6], fill=(0, 0, 0))
+    buf = io.BytesIO()
+    save_format = {"jpg": "JPEG", "jpeg": "JPEG"}.get(fmt.lower(), fmt.upper())
+    if save_format == "JPEG":
+        image = image.convert("RGB")
+        image.save(buf, format=save_format)
+    elif save_format == "GIF":
+        image.save(buf, format=save_format)
+    elif save_format == "WEBP":
+        image.save(buf, format=save_format)
+    else:
+        image.save(buf, format=save_format)
+    return buf.getvalue()
+
+
+def _install_fake_tesseract(tmp_path: Path, *, output_text: str = "hello ocr") -> Path:
+    """Create a deterministic tesseract stub and return its directory.
+
+    The stub understands pytesseract's invocation pattern:
+    `tesseract <input> <outputbase> ...` and writes `<outputbase>.txt`.
+    It also supports `tesseract --version`.
+    """
+    bin_dir = tmp_path / "fake-tesseract"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "tesseract_stub.py"
+    script.write_text(
+        (
+            "import pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args and args[0] == '--version':\n"
+            "    print('tesseract 5.0.0 stub')\n"
+            "    raise SystemExit(0)\n"
+            "out_base = None\n"
+            "if len(args) >= 2:\n"
+            "    out_base = args[1]\n"
+            "text = " + repr(output_text) + "\n"
+            "if out_base == 'stdout':\n"
+            "    sys.stdout.write(text)\n"
+            "else:\n"
+            "    # pytesseract may pass output base without extension or may expect .txt\n"
+            "    p = pathlib.Path(out_base)\n"
+            "    # write both forms defensively\n"
+            "    p.write_text(text, encoding='utf-8')\n"
+            "    p2 = pathlib.Path(str(out_base) + '.txt')\n"
+            "    p2.write_text(text, encoding='utf-8')\n"
+            "raise SystemExit(0)\n"
+        ),
+        encoding="utf-8",
+    )
+    cmd = bin_dir / "tesseract.cmd"
+    cmd.write_text(f'@echo off\r\n"{Path(sys.executable)}" "{script}" %*\r\n', encoding="utf-8")
+    # Also provide a POSIX-style shim name for completeness.
+    sh = bin_dir / "tesseract"
+    sh.write_text(f'#!/bin/sh\n"{Path(sys.executable)}" "{script}" "$@"\n', encoding="utf-8")
+    return bin_dir
+
+
+def _sample_content(extractor: str, extension: str = "") -> tuple[str, str]:
     samples = {
         "plaintext": ("plain text sample", "plain text sample"),
         "json_text": (
@@ -398,13 +477,23 @@ def _sample_content(extractor: str) -> tuple[str, str]:
             "[page 1]\nalpha\n\n[page 2]\nbeta",
         ),
     }
+    if extractor == "image_ocr":
+        fmt = extension.lstrip(".") or "png"
+        return (
+            base64.b64encode(_build_image(fmt, text_hint="hello ocr")).decode("ascii"),
+            "hello ocr",
+        )
     return samples[extractor]
 
 
 def test_every_supported_extension_is_accepted_uploaded_and_extracted(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC1: every extension in the table is accepted, uploadable, and extractable."""
+    # Image OCR uses a deterministic local tesseract stub (no OS tesseract required).
+    tesseract_dir = _install_fake_tesseract(tmp_path, output_text="hello ocr")
+    monkeypatch.setenv("PATH", str(tesseract_dir) + os.pathsep + os.environ.get("PATH", ""))
+
     service = Service(tmp_path / "ac1.sqlite3", scanner=_CleanScanner())
     service.provision("alice", "Temporary-password-02!")
     service.create_project("org-a", "project-a", "研究プロジェクト")
@@ -420,7 +509,7 @@ def test_every_supported_extension_is_accepted_uploaded_and_extracted(
         ext = row.extension
         name = f"sample{ext}"
         assert ext.lstrip(".") in accepted, name
-        content, expected = _sample_content(row.extractor)
+        content, expected = _sample_content(row.extractor, ext)
         uploaded = client.post(
             "/api/documents",
             json={
@@ -1192,3 +1281,205 @@ def test_pdf_extractor_source_uses_pypdf_in_sandbox_only() -> None:
         mod_vars = vars(mod)
         assert "pypdf" not in mod_vars
         assert "PdfReader" not in mod_vars
+
+
+def test_image_formats_are_registered_with_10mib_and_image_ocr() -> None:
+    """AC1: 5 image extensions are accepted with kind=image, max_bytes=10MiB, image_ocr."""
+    expected = [".png", ".jpg", ".jpeg", ".gif", ".webp"]
+    rows = {row.extension: row for row in formats.SUPPORTED_FORMATS}
+    for ext in expected:
+        assert ext in rows, ext
+        row = rows[ext]
+        assert row.kind == "image"
+        assert row.max_bytes == 10485760
+        assert row.extractor == "image_ocr"
+    # Acceptance and over-limit refusal are decided from the same table rows.
+    for ext in expected:
+        accepted = formats.format_for(f"sample{ext}")
+        assert accepted is not None
+        assert accepted.max_bytes == 10485760
+        assert accepted.max_bytes < 10485761
+
+
+def test_image_ocr_fails_closed_when_tesseract_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC2: missing tesseract binary yields explicit tesseract_not_installed failure (no skip)."""
+    # Force "tesseract not found" deterministically: empty PATH and no explicit cmd.
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.delenv("LOCUS_TESSERACT_CMD", raising=False)
+
+    service = Service(tmp_path / "ocr-missing.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    png_bytes = _build_image("png", text_hint="hi")
+    uploaded = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "photo.png",
+            "content": base64.b64encode(png_bytes).decode("ascii"),
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    doc_id = uploaded.json()["id"]
+    assert service.process_next() is True
+
+    with service.db() as db:
+        row = db.execute(
+            "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+            (doc_id,),
+        ).fetchone()
+        assert row is not None
+        assert row["status"] in {"quarantined", "failed"}, dict(row)
+        assert row["status"] != "ready"
+        reason = str(row["reason"] or "")
+        code = str(row["failure_code"] or "")
+        assert "tesseract_not_installed" in reason or "tesseract_not_installed" in code
+        assert "tesseract" in reason.lower()
+        # Must not silently become empty-body ready content.
+        assert str(row["content"] or "") != "hello ocr"
+        chunks = db.execute(
+            "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+        ).fetchone()
+        assert chunks is not None and int(chunks["c"]) == 0
+    service.close()
+
+
+def test_image_ocr_extracts_text_for_all_image_formats_and_rejects_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC3: 5 image formats extract via deterministic tesseract stub; empty OCR is quarantined."""
+    tesseract_dir = _install_fake_tesseract(tmp_path, output_text="hello ocr")
+    monkeypatch.setenv("PATH", str(tesseract_dir) + os.pathsep + os.environ.get("PATH", ""))
+
+    service = Service(tmp_path / "ocr-ok.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    # (a) Text returned -> ready, searchable/citable.
+    ready_ids: list[str] = []
+    for ext in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
+        name = f"ocr{ext}"
+        payload = base64.b64encode(_build_image(ext.lstrip("."), text_hint="img")).decode("ascii")
+        uploaded = client.post(
+            "/api/documents",
+            json={"project_id": "project-a", "name": name, "content": payload, "kind": "personal"},
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        ready_ids.append(uploaded.json()["id"])
+        assert service.process_next() is True, name
+
+    with service.db() as db:
+        for doc_id in ready_ids:
+            row = db.execute(
+                "SELECT status, content, name, failure_code FROM documents WHERE id=?",
+                (doc_id,),
+            ).fetchone()
+            assert row is not None
+            assert row["status"] == "ready", dict(row)
+            assert str(row["content"]).strip() == "hello ocr"
+            chunks = db.execute(
+                "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+            ).fetchone()
+            assert chunks is not None and int(chunks["c"]) >= 1
+
+    # Search/citation path: answer must reference an indexed chunk from an image doc.
+    conv = client.post("/api/conversations", json={"project_id": "project-a"}, headers=ORIGIN)
+    assert conv.status_code == 201, conv.text
+    conversation_id = conv.json()["id"]
+    asked = client.post(
+        f"/api/conversations/{conversation_id}/messages",
+        json={"text": "hello", "scope": "personal", "attachment_ids": []},
+        headers=ORIGIN,
+    )
+    assert asked.status_code == 200, asked.text
+    answer = asked.json()
+    assert answer["citations"], answer
+    cited_ids = {c["document_id"] for c in answer["citations"]}
+    assert cited_ids & set(ready_ids)
+
+    # (b) Whitespace-only OCR output -> fail/quarantine (not ready).
+    empty_dir = _install_fake_tesseract(tmp_path / "empty", output_text="   \n\t  ")
+    monkeypatch.setenv("PATH", str(empty_dir) + os.pathsep + os.environ.get("PATH", ""))
+    blank = client.post(
+        "/api/documents",
+        json={
+            "project_id": "project-a",
+            "name": "blank.png",
+            "content": base64.b64encode(_build_image("png", text_hint="x")).decode("ascii"),
+            "kind": "personal",
+        },
+        headers=ORIGIN,
+    )
+    assert blank.status_code == 201, blank.text
+    blank_id = blank.json()["id"]
+    assert service.process_next() is True
+    with service.db() as db:
+        row = db.execute(
+            "SELECT status, failure_code, reason FROM documents WHERE id=?",
+            (blank_id,),
+        ).fetchone()
+        assert row is not None
+        assert row["status"] in {"quarantined", "failed"}, dict(row)
+        assert row["status"] != "ready"
+        chunks = db.execute(
+            "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (blank_id,)
+        ).fetchone()
+        assert chunks is not None and int(chunks["c"]) == 0
+    service.close()
+
+
+def test_broken_or_disguised_images_fail_safely(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC4: non-image bytes with image extension fail safely (quarantined), no crash."""
+    tesseract_dir = _install_fake_tesseract(tmp_path, output_text="should not be used")
+    monkeypatch.setenv("PATH", str(tesseract_dir) + os.pathsep + os.environ.get("PATH", ""))
+
+    service = Service(tmp_path / "ocr-bad.sqlite3", scanner=_CleanScanner())
+    service.provision("alice", "Temporary-password-02!")
+    service.create_project("org-a", "project-a", "研究プロジェクト")
+    service.assign("alice", "project-a", "researcher")
+    client = client_for(service)
+    login(client)
+
+    bad_payload = base64.b64encode(b"this is not an image at all").decode("ascii")
+    for ext in (".png", ".jpg", ".gif"):
+        name = f"fake{ext}"
+        uploaded = client.post(
+            "/api/documents",
+            json={
+                "project_id": "project-a",
+                "name": name,
+                "content": bad_payload,
+                "kind": "personal",
+            },
+            headers=ORIGIN,
+        )
+        assert uploaded.status_code == 201, f"{name}: {uploaded.text}"
+        doc_id = uploaded.json()["id"]
+        assert service.process_next() is True, name
+        with service.db() as db:
+            row = db.execute(
+                "SELECT status, reason, failure_code, content FROM documents WHERE id=?",
+                (doc_id,),
+            ).fetchone()
+            assert row is not None
+            assert row["status"] in {"quarantined", "failed"}, f"{name}: {dict(row)}"
+            assert str(row["reason"] or ""), f"{name}: missing reason"
+            chunks = db.execute(
+                "SELECT COUNT(*) AS c FROM chunks WHERE document_id=?", (doc_id,)
+            ).fetchone()
+            assert chunks is not None and int(chunks["c"]) == 0
+    service.close()

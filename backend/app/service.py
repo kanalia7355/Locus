@@ -3418,6 +3418,15 @@ class Service:
                 "extraction_output_limit",
                 "解析結果が上限を超えたため隔離中です。本文は検索に使いません",
             )
+        message = result.error_message or ""
+        if "tesseract_not_installed" in message or (
+            "tesseract" in message.lower() and "not installed" in message.lower()
+        ):
+            return (
+                "extraction_tesseract_not_installed",
+                "OCRに必要な tesseract が未導入のため隔離中です（tesseract_not_installed）。"
+                "本文は検索に使いません",
+            )
         return (
             "extraction_failed",
             "本文を安全に抽出できなかったため隔離中です。本文は検索に使いません",

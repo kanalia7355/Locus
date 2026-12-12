@@ -119,9 +119,26 @@ SUPPORTED_FORMATS: list[DocumentFormat] = [
     DocumentFormat(
         extension=".pptx", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="pptx_text"
     ),
-    # PDF (text-layer extraction only; image/OCR is T-PH6-140).
+    # PDF (text-layer extraction only; image/OCR is handled by image_ocr for images).
     DocumentFormat(
         extension=".pdf", kind="document", max_bytes=MAX_FORMAT_BYTES, extractor="pdf_text"
+    ),
+    # Images: decoded and OCR-extracted in the sandbox child process only.
+    # Tesseract binary must be available; missing binary fails closed (no silent empty).
+    DocumentFormat(
+        extension=".png", kind="image", max_bytes=MAX_FORMAT_BYTES, extractor="image_ocr"
+    ),
+    DocumentFormat(
+        extension=".jpg", kind="image", max_bytes=MAX_FORMAT_BYTES, extractor="image_ocr"
+    ),
+    DocumentFormat(
+        extension=".jpeg", kind="image", max_bytes=MAX_FORMAT_BYTES, extractor="image_ocr"
+    ),
+    DocumentFormat(
+        extension=".gif", kind="image", max_bytes=MAX_FORMAT_BYTES, extractor="image_ocr"
+    ),
+    DocumentFormat(
+        extension=".webp", kind="image", max_bytes=MAX_FORMAT_BYTES, extractor="image_ocr"
     ),
 ]
 
