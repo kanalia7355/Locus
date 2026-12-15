@@ -32,6 +32,28 @@ export interface SourceChunk {
 export interface Citation extends SourceChunk {
   name: string;
 }
+// Provenance of one answer paragraph, derived by the server (T-PH6-114):
+// a cited paragraph is `document`, an executed plot block is
+// `attachment_compute`, and everything else is the model's own knowledge.
+export type ProvenanceKind =
+  "document" | "attachment_compute" | "model_knowledge";
+export interface AnswerSegment {
+  text: string;
+  source_kind: ProvenanceKind;
+  citation_ids: string[];
+}
+// One plotting attempt. `code` and `stdout` are kept for both outcomes so the
+// reader can inspect what was actually executed even when the figure failed.
+export interface MessagePlot {
+  status: "ok" | "failed";
+  mime_type: "image/png" | "image/svg+xml" | null;
+  image_base64: string | null;
+  code: string;
+  stdout: string;
+  error: string | null;
+  source_kind: "document" | "attachment_compute" | null;
+  sandbox: string | null;
+}
 export interface Message {
   id: string;
   text: string;
@@ -40,6 +62,8 @@ export interface Message {
   answer?: string | null;
   model?: string | null;
   answer_hidden?: boolean;
+  segments?: AnswerSegment[];
+  plot?: MessagePlot | null;
 }
 export interface RelatedDocument {
   document: Document;

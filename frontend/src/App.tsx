@@ -38,10 +38,13 @@ import { useUserInvalidForm } from "./ProvisionUser";
 import type {
   ChatJob,
   ChatJobAccepted,
+  Citation,
   Conversation,
   Document,
   Message,
+  MessagePlot,
   Project,
+  ProvenanceKind,
   Role,
   Roles,
   SourceChunk,
@@ -96,6 +99,87 @@ const labels: Record<Page, string> = {
   personal: "個人資料",
   ingestion: "取り込み状況",
 };
+
+// Provenance is shown as plain text pills. The owner's 2026-11-17 decision
+// bans emoji, so neither an icon nor a symbol carries the meaning here.
+const provenanceLabels: Record<ProvenanceKind, string> = {
+  document: "資料に基づく",
+  attachment_compute: "添付データから計算",
+  model_knowledge: "モデルの知識",
+};
+
+function citationNames(citations: Citation[], ids: string[]): string[] {
+  const names = ids
+    .map((id) => citations.find((citation) => citation.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+  return [...new Set(names)];
+}
+
+// Only a verified PNG or SVG is drawn, and always through <img>: a data URL
+// in <img> cannot run scripts even if an SVG skipped server-side verification.
+function plotImageSource(plot: MessagePlot): string | null {
+  if (plot.status !== "ok" || !plot.image_base64) return null;
+  if (plot.mime_type !== "image/png" && plot.mime_type !== "image/svg+xml")
+    return null;
+  return `data:${plot.mime_type};base64,${plot.image_base64}`;
+}
+
+function ProvenanceLabel({
+  kind,
+  sources = [],
+}: {
+  kind: ProvenanceKind;
+  sources?: string[];
+}) {
+  return (
+    <span className={`provenance-label provenance-${kind.replace("_", "-")}`}>
+      <span className="provenance-kind">{provenanceLabels[kind]}</span>
+      {kind === "document" && sources.length > 0 && (
+        <span className="provenance-sources">{sources.join("、")}</span>
+      )}
+      {kind === "model_knowledge" && (
+        <span className="provenance-note">出典なし</span>
+      )}
+    </span>
+  );
+}
+
+function PlotView({ plot }: { plot: MessagePlot }) {
+  const image = plotImageSource(plot);
+  return (
+    <div className="chat-plot">
+      {image ? (
+        <>
+          <img className="chat-plot-image" src={image} alt="生成された図" />
+          {plot.source_kind && (
+            <p className="chat-plot-source">
+              <ProvenanceLabel kind={plot.source_kind} />
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="chat-plot-error">図を生成できませんでした</p>
+          <p className="muted chat-plot-reason">
+            {plot.error ?? "図の画像データを確認できませんでした。"}
+          </p>
+        </>
+      )}
+      {plot.code && (
+        <details className="chat-plot-code">
+          <summary>生成されたPythonコードを確認</summary>
+          <pre>{plot.code}</pre>
+          {plot.stdout && (
+            <>
+              <p className="muted">標準出力</p>
+              <pre>{plot.stdout}</pre>
+            </>
+          )}
+        </details>
+      )}
+    </div>
+  );
+}
 
 
 
@@ -1362,15 +1446,38 @@ function Workspace({
                       {message.answer && (
                         <>
                           <h2>資料に基づく提案</h2>
-                          <p style={{ whiteSpace: "pre-wrap" }}>
-                            {message.answer}
-                          </p>
+                          {message.segments?.length ? (
+                            <div className="answer-segments">
+                              {message.segments.map((segment, index) => (
+                                <div
+                                  className="answer-segment"
+                                  key={`${message.id}-segment-${index}`}
+                                >
+                                  <ProvenanceLabel
+                                    kind={segment.source_kind}
+                                    sources={citationNames(
+                                      message.citations,
+                                      segment.citation_ids,
+                                    )}
+                                  />
+                                  <p style={{ whiteSpace: "pre-wrap" }}>
+                                    {segment.text}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p style={{ whiteSpace: "pre-wrap" }}>
+                              {message.answer}
+                            </p>
+                          )}
                           <p className="footnote">
                             {message.model}{" "}
                             による生成内容です。判断には元資料を確認してください。
                           </p>
                         </>
                       )}
+                      {message.plot && <PlotView plot={message.plot} />}
                       {message.answer_hidden && (
                         <p>
                           出典の削除または権限変更により、生成回答を非表示にしました。
