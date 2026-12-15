@@ -23,7 +23,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import HTTPException
 
-from app import provider_credentials
+from app import plot_sandbox, provider_credentials
 from app.connectors import CONNECTOR_FACTORIES, connector_for
 from app.connectors.base import SourceConnector, SourceObject
 from app.connectors.scheduler import DEFAULT_INTERVAL_SECONDS, SourceScheduler
@@ -85,6 +85,15 @@ DOCUMENT_STAGES = {
     "cancelled": "failed",
 }
 CHUNK_CHARS = 700
+
+# Provenance kinds for an answer's paragraph-level segments (T-PH6-114). An
+# answer paragraph is classified by the evidence it rests on, never by the
+# caller's guess: an executed plot block is `attachment_compute`, a citation
+# marker is `document`, and everything else is the model's own knowledge.
+SEGMENT_SOURCE_KINDS = ("document", "attachment_compute", "model_knowledge")
+MAX_SEGMENTS = 40
+MAX_SEGMENT_CHARS = 4000
+CITATION_MARKER = re.compile(r"\[(\d+)\]")
 
 # Ingestion bounds. `upload` enforces them and `inventory` reports against them,
 # so both must read the same values: a format or limit change that reached only
@@ -648,6 +657,20 @@ class Service:
             CREATE TABLE IF NOT EXISTS generated_answers (
                 message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
                 answer TEXT NOT NULL, model TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS message_plots (
+                message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                status TEXT NOT NULL, mime_type TEXT, image_base64 TEXT,
+                code TEXT NOT NULL, stdout TEXT NOT NULL DEFAULT '',
+                error TEXT, source_kind TEXT NOT NULL,
+                source_document_ids TEXT NOT NULL DEFAULT '[]',
+                sandbox TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS message_segments (
+                message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                ordinal INTEGER NOT NULL, text TEXT NOT NULL, source_kind TEXT NOT NULL,
+                citation_ids TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (message_id, ordinal)
             );
             CREATE TABLE IF NOT EXISTS chat_jobs (
                 id TEXT PRIMARY KEY,
@@ -3823,18 +3846,89 @@ class Service:
                 citations.append({**dict(chunk), "name": doc["name"]})
         return citations
 
+    @staticmethod
+    def _plot_payload(row: Any | None) -> Json | None:
+        """Project a stored ``message_plots`` row into the API shape."""
+        if row is None:
+            return None
+        return {
+            "status": row["status"],
+            "mime_type": row["mime_type"],
+            "image_base64": row["image_base64"],
+            "code": row["code"],
+            "stdout": row["stdout"],
+            "error": row["error"],
+            "source_kind": row["source_kind"],
+            "sandbox": row["sandbox"] or None,
+        }
+
+    @staticmethod
+    def _segments(db: StorageConnection, message: str) -> list[Json]:
+        return [
+            {
+                "text": row["text"],
+                "source_kind": row["source_kind"],
+                "citation_ids": json.loads(row["citation_ids"]),
+            }
+            for row in db.execute(
+                "SELECT * FROM message_segments WHERE message_id=? ORDER BY ordinal",
+                (message,),
+            ).fetchall()
+        ]
+
+    def _source_visible(
+        self,
+        db: StorageConnection,
+        actor: Principal,
+        source: str,
+        conversation: str,
+    ) -> bool:
+        """True while a plotting input is still readable and retrievable."""
+        row = db.execute("SELECT * FROM documents WHERE id=?", (source,)).fetchone()
+        return bool(
+            row
+            and row["status"] == "ready"
+            and self._can_read(db, actor, row, "retrieve", conversation)
+        )
+
+    _HIDDEN_ANSWER: Json = {
+        "answer": None,
+        "model": None,
+        "plot": None,
+        "segments": [],
+        "answer_hidden": True,
+    }
+
     def _generated(
         self, db: StorageConnection, actor: Principal, row: Any, conversation: str
     ) -> Json:
+        """Answer, provenance and plot for one message, re-checked at read time.
+
+        An answer is hidden as soon as *any* source it was created with is
+        deleted or loses retrieval permission. A message created without any
+        source (a pure `model_knowledge` answer) has nothing to revoke, so it
+        stays visible while the conversation itself is readable.
+        """
         generated = db.execute(
             "SELECT * FROM generated_answers WHERE message_id=?", (row["id"],)
         ).fetchone()
+        plot_row = db.execute(
+            "SELECT * FROM message_plots WHERE message_id=?", (row["id"],)
+        ).fetchone()
+        if not generated and not plot_row:
+            return {"answer": None, "model": None, "plot": None, "segments": []}
         ids = json.loads(row["citation_ids"])
-        if not generated:
-            return {"answer": None, "model": None}
-        if not ids or len(self._citations(db, actor, ids, conversation)) != len(ids):
-            return {"answer": None, "model": None, "answer_hidden": True}
-        return {"answer": generated["answer"], "model": generated["model"]}
+        if ids and len(self._citations(db, actor, ids, conversation)) != len(ids):
+            return dict(self._HIDDEN_ANSWER)
+        sources = json.loads(plot_row["source_document_ids"]) if plot_row else []
+        if any(not self._source_visible(db, actor, source, conversation) for source in sources):
+            return dict(self._HIDDEN_ANSWER)
+        return {
+            "answer": generated["answer"] if generated else None,
+            "model": generated["model"] if generated else None,
+            "plot": self._plot_payload(plot_row),
+            "segments": self._segments(db, row["id"]),
+        }
 
     def conversation(self, actor: Principal, conversation: str) -> Json:
         with self.db() as db:
@@ -3879,6 +3973,123 @@ class Service:
         if changed:
             self._audit(db, row["user_id"], "chat.cancelled", job)
         return bool(changed)
+
+    def _plot_sources(
+        self,
+        db: StorageConnection,
+        actor: Principal,
+        conversation: str,
+        attachments: list[str],
+        citations: list[Json],
+    ) -> list[Json]:
+        """Readable reference data for the plotting payload (never a host path).
+
+        Attachments are passed whole (bounded); cited chunks supply the rest, so a
+        figure drawn from a published document stays reproducible without giving
+        the container any filesystem access to the original.
+        """
+        documents: list[Json] = []
+        budget = plot_sandbox.PLOT_MAX_DATA_CHARS
+        seen: set[str] = set()
+        for document in attachments[:10]:
+            row = self._document(db, actor, document, conversation)
+            if row["kind"] != "attachment" or row["status"] != "ready":
+                continue
+            content = row["content"] if isinstance(row["content"], str) else ""
+            chunk = content[:budget]
+            if not chunk:
+                continue
+            budget -= len(chunk)
+            seen.add(row["id"])
+            documents.append({"id": row["id"], "name": row["name"], "text": chunk})
+            if budget <= 0:
+                return documents
+        grouped: dict[str, list[str]] = {}
+        names: dict[str, str] = {}
+        for citation in citations:
+            document_id = citation["document_id"]
+            if document_id in seen:
+                continue
+            grouped.setdefault(document_id, []).append(citation["text"])
+            names[document_id] = citation["name"]
+        for document_id, texts in grouped.items():
+            text = "\n".join(texts)[:budget]
+            if not text:
+                continue
+            budget -= len(text)
+            documents.append({"id": document_id, "name": names[document_id], "text": text})
+            if budget <= 0:
+                break
+        return documents
+
+    def _plot_outcome(
+        self,
+        actor: Principal,
+        conversation: str,
+        question: str,
+        attachments: list[str],
+        citations: list[Json],
+        generated: tuple[str, str] | None,
+    ) -> tuple[Json | None, list[str]]:
+        """Run a ```python:plot block in the Docker sandbox, if the answer has one.
+
+        The block is taken from the model answer, or from the question when the
+        user asks for a figure explicitly. There is no host fallback: a refused or
+        failed run is reported as `status: failed` with the code that was tried.
+        """
+        code = plot_sandbox.extract_plot_code(generated[0] if generated else "")
+        if code is None:
+            code = plot_sandbox.extract_plot_code(question)
+        if code is None:
+            return None, []
+        with self.db() as db:
+            self._conversation(db, actor, conversation)
+            sources = self._plot_sources(db, actor, conversation, attachments, citations)
+        uses_attachment = any(source["id"] in attachments for source in sources)
+        data = {"documents": sources} if sources else None
+        result = plot_sandbox.run_plot_code(code, data=data)
+        source_kind = "attachment_compute" if uses_attachment else "document"
+        return result.message_plot(source_kind), [source["id"] for source in sources]
+
+    @staticmethod
+    def _answer_segments(answer: str, citations: list[Json], plot: Json | None) -> list[Json]:
+        """Classify the answer body paragraph by paragraph, by the evidence used.
+
+        An executed plot block is `attachment_compute`; a paragraph carrying a
+        resolvable citation marker is `document`; everything else is the model's
+        own knowledge. The classification is derived, never claimed by the model.
+        """
+        segments: list[Json] = []
+        for raw in re.split(r"\n\s*\n", answer or ""):
+            paragraph = raw.strip()
+            if not paragraph:
+                continue
+            if plot is not None and plot_sandbox.extract_plot_code(paragraph) is not None:
+                text = " ".join(plot_sandbox.strip_plot_fences(paragraph).split())
+                if text:
+                    segments.append(
+                        {
+                            "text": text[:MAX_SEGMENT_CHARS],
+                            "source_kind": "attachment_compute",
+                            "citation_ids": [],
+                        }
+                    )
+            else:
+                matched: list[str] = []
+                for marker in CITATION_MARKER.findall(paragraph):
+                    index = int(marker) - 1
+                    if 0 <= index < len(citations) and citations[index]["id"] not in matched:
+                        matched.append(citations[index]["id"])
+                segments.append(
+                    {
+                        "text": paragraph[:MAX_SEGMENT_CHARS],
+                        "source_kind": "document" if matched else "model_knowledge",
+                        "citation_ids": matched,
+                    }
+                )
+            if len(segments) >= MAX_SEGMENTS:
+                break
+        return segments
 
     def send(
         self,
@@ -3946,13 +4157,13 @@ class Service:
                     validate()
         # Honor cancellation before model dispatch, but never interrupt an HTTP
         # request once started. The final transaction arbitrates racing completion.
-        if generate and citations and chat_job_id:
+        if generate and chat_job_id:
             with self.db() as db:
                 if self._cancel_chat_if_requested(db, chat_job_id):
                     return None
         # Recheck immediately before dispatch: revocation/expiry between initial
         # retrieval and the external model call must not expose stale citations.
-        if generate and citations:
+        if generate:
             with self.db() as db:
                 current = self._authenticate(db, token)
                 if current.id != actor.id:
@@ -3966,8 +4177,14 @@ class Service:
                     validate()
                 if self._citations(db, current, ids, conversation) != citations:
                     fail(409, "参照資料の権限または内容が変わりました")
-        # Never hold the database transaction during model I/O.
-        generated = generate(text, citations) if generate and citations else None
+        # Never hold the database transaction during model I/O. A question with no
+        # matching source is still answered by the model (owner decision 2026-11-17
+        # item 3): the citations stay empty and nothing is fabricated.
+        generated = generate(text, citations) if generate else None
+        plot, plot_sources = self._plot_outcome(
+            actor, conversation, text, attachments, citations, generated
+        )
+        segments = self._answer_segments(generated[0] if generated else "", citations, plot)
         with self.db() as db:
             self._conversation(db, actor, conversation)
             if generate:
@@ -4007,6 +4224,38 @@ class Service:
             )
             if generated:
                 db.execute("INSERT INTO generated_answers VALUES (?,?,?)", (message, *generated))
+            if plot is not None:
+                # Provenance of the plotting inputs is stored with the plot so a
+                # later delete/revoke can hide the answer (fail-closed).
+                db.execute(
+                    "INSERT INTO message_plots (message_id,status,mime_type,image_base64,"
+                    "code,stdout,error,source_kind,source_document_ids,sandbox) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        message,
+                        plot["status"],
+                        plot["mime_type"],
+                        plot["image_base64"],
+                        plot["code"],
+                        plot["stdout"],
+                        plot["error"],
+                        plot["source_kind"],
+                        json.dumps(plot_sources),
+                        plot["sandbox"] or "",
+                    ),
+                )
+            for ordinal, segment in enumerate(segments):
+                db.execute(
+                    "INSERT INTO message_segments "
+                    "(message_id,ordinal,text,source_kind,citation_ids) VALUES (?,?,?,?,?)",
+                    (
+                        message,
+                        ordinal,
+                        segment["text"],
+                        segment["source_kind"],
+                        json.dumps(segment["citation_ids"]),
+                    ),
+                )
             if chat_job_id:
                 changed = db.execute(
                     "UPDATE chat_jobs SET status='done',updated=?,detail='',message_id=? "
@@ -4023,6 +4272,8 @@ class Service:
                 "scope": scope,
                 "answer": generated[0] if generated else None,
                 "model": generated[1] if generated else None,
+                "plot": plot,
+                "segments": segments,
                 "citations": self._citations(db, actor, ids, conversation),
             }
 
