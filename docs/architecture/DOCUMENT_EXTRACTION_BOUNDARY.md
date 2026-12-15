@@ -66,7 +66,7 @@ import と食い違ったら検査が落ちる。docker 経路で既定イメー
 理由に不足パッケージ名を含める。カスタムイメージでコンテナ実行後に宣言済みパッケージの
 `ModuleNotFoundError` が観測された場合も、同様に `strong` を主張しない。既定イメージが
 これらの形式を docker 経路で実行できないことは既知の制約であり、実機 docker 検証は
-`T-PH6-135` が扱う（§5 の「この機では未実証」は維持する）。
+`T-PH6-135` が 2026-12-15 に標準ライブラリのみの抽出器について実施した（実測は §5）。
 
 ## 5. 子プロセス系統は「ネットワーク遮断」を主張しない（最重要）
 
@@ -75,9 +75,31 @@ import と食い違ったら検査が落ちる。docker 経路で既定イメー
 - **この開発機に `resource` モジュールは無い**（`win32`, Python 3.13.2 で
   `ModuleNotFoundError`）。POSIX の `setrlimit`（`RLIMIT_CPU` `RLIMIT_AS`
   `RLIMIT_FSIZE`）による CPU・メモリ上限は**Windows では使えない**。
-- **docker エンジンはこの機で動いていない**（CLI 28.5.1 はあるが
-  `docker info` が名前付きパイプに接続できない）。
-  したがって**CI は docker 無しで走る**。これが既定経路である。
+- **docker エンジンを 2026-12-15 にこの機で実測した**: Docker Engine `28.5.1`
+  （Docker Desktop、カーネル `5.15.167.4-microsoft-standard-WSL2`、`linux/x86_64`、
+  ストレージ `overlayfs`）。検証イメージは `python:3.13-slim`
+  （`sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`）。
+  `LOCUS_LIVE_DOCKER=1 python -m pytest tests/integration/test_live_sandbox_docker.py -rA`
+  は **3 passed / 0 skipped** で、実際に起動したコンテナで次を観測した。
+  - ネットワーク遮断（`--network none`）: 外への接続を試みる抽出器は
+    `sandbox == "docker"`、`success is False`、`guarantees["network"] == "strong"`。
+  - 書き込み拒否（`--read-only`）: `/tmp` 外へ書こうとする抽出器は
+    `sandbox == "docker"`、`success is False`、ホスト側にファイルが現れないことを確認。
+  - 正常系: `sandbox == "docker"`、`success is True`、`DOCKER_GUARANTEES` の
+    `"strong"`（network / memory / cpu / write_out_of_tmp）が返る。
+  ただし**CI は docker 無しで走る**。これが既定経路であり、docker 未稼働の他の機では
+  引き続き未実証である。
+- **docker 未稼働時の退避境界は、コンテナ観測とは別条件で確認した**（2026-12-15）:
+  `tests/test_sandbox_boundary.py` は docker を `PATH` から外した条件で **26 passed**
+  であり、退行は無い。同ファイルの
+  `test_docker_unavailable_on_host_does_not_claim_strong_guarantees` は docker daemon を
+  モックせず「未稼働の機」を前提にしているため、live な docker が使える状態では
+  この 1 件が失敗する。したがって上の green は **docker 非稼働条件での結果**であり、
+  live docker 稼働中に同ファイルが green であることは主張しない。
+- **残余リスク**: この実測はホスト共有カーネル上のコンテナ境界に関するもので、
+  Docker Desktop / WSL2 のホストカーネルと Docker daemon は信頼領域に残る。
+  コンテナはホストとカーネルを共有するため、カーネル脆弱性やコンテナ脱出に対する
+  別カーネル境界を主張しない（`docs/plans/HYBRID_ISOLATION_PROFILES.md` と同じ前提）。
 - `ADR-0006` に記録済みの実測: **Windows のネイティブサンドボックス診断は境界を
   成立させられなかった。loopback 接続と方針パスへの書込みが可能だった。**
 
