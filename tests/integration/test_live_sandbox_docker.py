@@ -1,9 +1,10 @@
-"""Opt-in live Docker sandbox checks for DATA-006 / T-PH6-129.
+"""Opt-in live Docker sandbox checks for DATA-006 / T-PH6-129 / T-PH6-135.
 
 These checks exercise the product sandbox path (`extract_with_sandbox(..., use_docker=True)`)
 when `LOCUS_LIVE_DOCKER=1` is set on a machine with a running Docker daemon.
-On hosts without a Docker daemon (including this development machine), Docker
-containment is unverified: skipped checks are NEVER evidence that containment works
+Verified live on 2026-12-15 with Docker Engine 28.5.1 (Docker Desktop) and the
+`python:3.13-slim` image: 3 passed, 0 skipped. On hosts without a Docker daemon
+the checks are skipped; skipped checks are NEVER evidence that containment works
 (DOCUMENT_EXTRACTION_BOUNDARY.md §5, §8).
 """
 
@@ -42,7 +43,7 @@ def test_live_docker_network_access_denied(monkeypatch: pytest.MonkeyPatch) -> N
     connections inside the container are denied (--network none) and cause
     the extraction to fail (quarantine).
 
-    Note: Unverified when skipped without LOCUS_LIVE_DOCKER=1.
+    Note: Skipped checks are not evidence of containment.
     """
     image = _need_docker()
 
@@ -80,7 +81,7 @@ def test_live_docker_write_outside_denied(monkeypatch: pytest.MonkeyPatch, tmp_p
     container's /tmp tmpfs fails under --read-only, and no file appears on the
     host filesystem.
 
-    Note: Unverified when skipped without LOCUS_LIVE_DOCKER=1.
+    Note: Skipped checks are not evidence of containment.
     """
     image = _need_docker()
 
@@ -106,6 +107,8 @@ print(json.dumps({{"body": "unexpectedly-wrote"}}), flush=True)
     )
     assert result.success is False, "Write outside /tmp must fail under --read-only"
     assert result.content is None
+    assert result.guarantees.get("network") == "strong"
+    assert result.guarantees.get("write_out_of_tmp") == "strong"
     assert not host_probe.exists(), "Extractor must not create files on the host filesystem"
 
 
@@ -118,7 +121,7 @@ def test_live_docker_product_path_runs_extractor() -> None:
     """extract_with_sandbox(..., use_docker=True) passes stdin to the container
     extractor and returns its JSON output when a live Docker daemon is present.
 
-    Note: Unverified when skipped without LOCUS_LIVE_DOCKER=1.
+    Note: Skipped checks are not evidence of containment.
     """
     image = _need_docker()
 
@@ -135,5 +138,9 @@ def test_live_docker_product_path_runs_extractor() -> None:
     assert result.content is not None
     data = json.loads(result.content)
     assert data["body"] == "docker-product-path"
-    assert result.guarantees.get("network") == "strong"
+    for guarantee in ("network", "memory", "cpu", "write_out_of_tmp"):
+        assert result.guarantees.get(guarantee) == "strong", (
+            f"Expected strong {guarantee} guarantee from live Docker run, "
+            f"got {result.guarantees.get(guarantee)!r}"
+        )
     assert result.guarantees.get("env_stripped") == "verified"
