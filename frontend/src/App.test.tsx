@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -1492,5 +1493,182 @@ describe("source provenance modal", () => {
     // Delegations tab is visible because project.id exists (not a can() gate),
     // but role management is not.
     expect(screen.getByRole("button", { name: "委任" })).toBeVisible();
+  });
+});
+
+// UI-007: the answer body carries its own evidence per paragraph, and a
+// plotting attempt is shown honestly — figure plus code when it worked, and
+// the reason when it did not. The owner's 2026-11-17 decision bans emoji, so
+// the labels are plain text pills.
+describe("answer provenance and plot (UI-007)", () => {
+  const plotMessage = {
+    id: "message-plot",
+    text: "作図してください",
+    scope: "all",
+    citations: [
+      {
+        id: "citation-1",
+        document_id: "document-1",
+        page: 1,
+        ordinal: 1,
+        name: "合成資料.md",
+        text: "成膜温度は180°Cです。",
+      },
+    ],
+    answer:
+      "成膜温度は180°Cです。\n\n平均膜厚を計算します。\n\n以上が提案です。",
+    model: "fixture:latest",
+    segments: [
+      {
+        text: "成膜温度は180°Cです。",
+        source_kind: "document",
+        citation_ids: ["citation-1"],
+      },
+      {
+        text: "平均膜厚を計算します。",
+        source_kind: "attachment_compute",
+        citation_ids: [],
+      },
+      {
+        text: "以上が提案です。",
+        source_kind: "model_knowledge",
+        citation_ids: [],
+      },
+    ],
+    plot: {
+      status: "ok",
+      mime_type: "image/png",
+      image_base64: "iVBORw0KGgo=",
+      code: "import matplotlib.pyplot as plt\nplt.plot(data)\n",
+      stdout: "180",
+      error: null,
+      source_kind: "attachment_compute",
+      sandbox: "docker",
+    },
+  };
+
+  function mockAnswerFetch(message: unknown) {
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, options) => {
+      const path = String(input);
+      requests.push({ path, options });
+      if (path.endsWith("/messages") && options?.method === "POST")
+        return new Response(JSON.stringify(message), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      return originalFetch(input, options);
+    });
+  }
+
+  async function ask(question: string) {
+    render(<App />);
+    const field = await screen.findByRole("textbox", { name: "メッセージ" });
+    await waitFor(() => expect(field).toBeEnabled());
+    fireEvent.change(field, { target: { value: question } });
+    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+  }
+
+  it("draws the plot and labels each segment's provenance without emoji", async () => {
+    mockAnswerFetch(plotMessage);
+    await ask("作図してください");
+
+    const image = await screen.findByRole("img", { name: "生成された図" });
+    expect(image).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    expect(image).toHaveClass("chat-plot-image");
+    // The figure itself also says which evidence produced it.
+    expect(screen.getAllByText("添付データから計算").length).toBeGreaterThan(0);
+    const documentLabel = screen
+      .getByText("資料に基づく")
+      .closest(".provenance-label")!;
+    expect(documentLabel).toHaveTextContent("合成資料.md");
+    expect(screen.getByText("モデルの知識")).toBeVisible();
+    expect(screen.getByText("出典なし")).toBeVisible();
+
+    const labels = document.querySelectorAll(".provenance-label");
+    expect(labels).toHaveLength(4);
+    for (const label of labels)
+      expect(label.textContent ?? "").not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+
+  it("reveals the executed Python code and stdout when expanded", async () => {
+    mockAnswerFetch(plotMessage);
+    await ask("作図してください");
+    await screen.findByRole("img", { name: "生成された図" });
+
+    const summary = screen.getByText("生成されたPythonコードを確認");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    fireEvent.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(within(details).getByText(/plt\.plot\(data\)/)).toBeVisible();
+    expect(within(details).getByText("標準出力")).toBeVisible();
+    expect(within(details).getByText("180")).toBeVisible();
+  });
+
+  it("states that no figure was produced when plotting failed", async () => {
+    mockAnswerFetch({
+      ...plotMessage,
+      id: "message-plot-failed",
+      plot: {
+        ...plotMessage.plot,
+        status: "failed",
+        mime_type: null,
+        image_base64: null,
+        error: "Docker を起動できませんでした",
+        stdout: "",
+      },
+    });
+    await ask("作図してください");
+
+    expect(await screen.findByText("図を生成できませんでした")).toBeVisible();
+    expect(screen.getByText("Docker を起動できませんでした")).toBeVisible();
+    expect(
+      screen.queryByRole("img", { name: "生成された図" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the plain answer for messages without segments", async () => {
+    mockAnswerFetch({
+      id: "message-legacy",
+      text: "成膜",
+      scope: "all",
+      citations: [],
+      answer: "従来の回答です。",
+      model: "fixture:latest",
+    });
+    await ask("成膜");
+
+    expect(await screen.findByText("従来の回答です。")).toBeVisible();
+    expect(document.querySelector(".answer-segments")).toBeNull();
+    expect(
+      screen.getByText(
+        "fixture:latest による生成内容です。判断には元資料を確認してください。",
+      ),
+    ).toBeVisible();
+  });
+
+  it("keeps a revoked answer hidden", async () => {
+    mockAnswerFetch({
+      id: "message-hidden",
+      text: "成膜",
+      scope: "all",
+      citations: [],
+      answer: null,
+      model: null,
+      segments: [],
+      plot: null,
+      answer_hidden: true,
+    });
+    await ask("成膜");
+
+    expect(
+      await screen.findByText(
+        "出典の削除または権限変更により、生成回答を非表示にしました。",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("img", { name: "生成された図" }),
+    ).not.toBeInTheDocument();
   });
 });
